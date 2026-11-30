@@ -18,7 +18,7 @@ const router = Router();
  * 
  * Never returns sensitive payment or card credentials.
  */
-router.all("/verify", async (req: Request, res: Response, next: NextFunction) => {
+const handleTicketVerification = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const token = (req.query.token as string) || (req.body?.token as string);
     const doCheckIn = req.query.checkIn === "true" || req.body?.checkIn === true;
@@ -73,6 +73,62 @@ router.all("/verify", async (req: Request, res: Response, next: NextFunction) =>
     if (movieTicket) {
       const booking = movieTicket.booking;
 
+      // Handle Wrong Venue / Wrong Show
+      const targetTheatre = (req.query.theatreId as string) || (req.body?.theatreId as string);
+      if (targetTheatre && booking?.theatreId) {
+        const cleanTarget = String(targetTheatre).trim().toLowerCase().replace(/^th_/, "");
+        const cleanVenue = String(booking.theatreId).trim().toLowerCase().replace(/^th_/, "");
+        if (cleanTarget !== cleanVenue) {
+          return res.json({
+            success: true,
+            status: "WRONG_SHOW",
+            message: `Ticket is for venue '${booking.theatre?.name || booking.theatreId}', not this theatre. Entry denied.`,
+            ticket: {
+              ticketCode: movieTicket.ticketCode,
+              bookingNumber: booking.bookingNumber,
+              title: booking.show?.movie?.title,
+              venue: booking.theatre?.name,
+              status: "WRONG_SHOW"
+            }
+          });
+        }
+      }
+
+      // Handle Expired Show
+      if (booking?.show?.startTime) {
+        const showEnd = new Date(booking.show.endTime || new Date(booking.show.startTime).getTime() + 4 * 3600 * 1000);
+        if (Date.now() > showEnd.getTime() + 2 * 3600 * 1000) {
+          return res.json({
+            success: true,
+            status: "EXPIRED",
+            message: `The scheduled show for this ticket has concluded. Ticket has expired.`,
+            ticket: {
+              ticketCode: movieTicket.ticketCode,
+              bookingNumber: booking.bookingNumber,
+              title: booking.show?.movie?.title,
+              venue: booking.theatre?.name,
+              status: "EXPIRED"
+            }
+          });
+        }
+      }
+
+      // Handle Pending Refund
+      if (booking?.status === "REFUND_PENDING") {
+        return res.json({
+          success: true,
+          status: "REFUND_PENDING",
+          message: "A refund request is currently pending for this booking. Entry suspended.",
+          ticket: {
+            ticketCode: movieTicket.ticketCode,
+            bookingNumber: booking.bookingNumber,
+            title: booking.show?.movie?.title,
+            venue: booking.theatre?.name,
+            status: "REFUND_PENDING"
+          }
+        });
+      }
+
       // Handle Cancelled or Refunded Status
       if (booking?.status === "CANCELLED" || booking?.status === "REFUNDED") {
         const isRefund = booking.status === "REFUNDED";
@@ -88,7 +144,7 @@ router.all("/verify", async (req: Request, res: Response, next: NextFunction) =>
 
         return res.json({
           success: true,
-          status: isRefund ? "REFUNDED" : "CANCELLED",
+          status: isRefund ? "REFUND_PROCESSED" : "CANCELLED",
           message: isRefund
             ? "This booking has been refunded. Entry denied."
             : "This booking has been cancelled. Entry denied.",
@@ -98,7 +154,7 @@ router.all("/verify", async (req: Request, res: Response, next: NextFunction) =>
             title: booking.show?.movie?.title || "Movie Show",
             venue: booking.theatre?.name || "Theatre",
             seat: candidateSeat || undefined,
-            status: isRefund ? "REFUNDED" : "CANCELLED"
+            status: isRefund ? "REFUND_PROCESSED" : "CANCELLED"
           }
         });
       }
@@ -303,13 +359,9 @@ router.all("/verify", async (req: Request, res: Response, next: NextFunction) =>
   } catch (error) {
     next(error);
   }
-});
+};
 
-// Alias to ensure both /verify and /validate work consistently
-router.all("/validate", async (req: Request, res: Response, next: NextFunction) => {
-  // Delegate to /verify handler logic
-  req.url = "/verify";
-  return router.handle(req, res, next);
-});
+router.all("/verify", handleTicketVerification);
+router.all("/validate", handleTicketVerification);
 
 export default router;

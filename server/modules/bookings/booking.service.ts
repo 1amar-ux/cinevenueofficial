@@ -237,6 +237,7 @@ export class BookingService {
           bookingNumber,
           theatreId: show.theatreId,
           showId: show.id,
+          screenId: show.screenId || null,
           userId: validUserId,
           ticketAmount: priceBreakdown.ticketAmount,
           ticketSubtotal: priceBreakdown.ticketSubtotal,

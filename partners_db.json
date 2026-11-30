@@ -1,0 +1,213 @@
+[
+  {
+    "id": "PARTNER-THEATRE-6674",
+    "businessName": "cinevenue",
+    "ownerName": "Amarnath G",
+    "mobile": "9491336996",
+    "email": "amarnathgattem@gmail.com",
+    "category": "THEATRE_PARTNER",
+    "status": "APPROVED",
+    "city": "guntur",
+    "state": "Maharashtra",
+    "pinCode": "522007",
+    "gstNumber": "123456789456",
+    "panNumber": "4567890",
+    "bankName": "Standard Chartered Bank",
+    "accountNumber": "2134567890",
+    "ifscCode": "123456789",
+    "appliedAt": "2026-11-23",
+    "grossRevenue": 0,
+    "documents": [
+      {
+        "id": "DOC-GST-1795412016673",
+        "name": "GST_Registration_Proof.pdf",
+        "type": "GST",
+        "fileUrl": "#gst.pdf",
+        "uploadedAt": "2026-11-23",
+        "status": "PENDING"
+      },
+      {
+        "id": "DOC-PAN-1795412016673",
+        "name": "PAN_Card_Copy.pdf",
+        "type": "PAN",
+        "fileUrl": "#pan.pdf",
+        "uploadedAt": "2026-11-23",
+        "status": "PENDING"
+      }
+    ],
+    "approvedAt": "2026-11-23T16:52:36.756Z",
+    "passwordHash": "$2b$10$nGgn5F.tWHBLPummy5l2HeSYK09LKb/CM6FH5OMYun5CiA1urhuuy"
+  },
+  {
+    "id": "biz_theatre_1795409750878",
+    "businessName": "Grand Orion Multiplex",
+    "ownerName": "Kiran Rao",
+    "mobile": "+91 91234 56789",
+    "email": "kiran@orionmultiplex.com",
+    "category": "THEATRE_PARTNER",
+    "status": "PENDING",
+    "city": "Bengaluru",
+    "state": "Karnataka",
+    "pinCode": "560001",
+    "gstNumber": "",
+    "panNumber": "",
+    "bankName": "HDFC Bank",
+    "accountNumber": "••••0000",
+    "ifscCode": "HDFC0000001",
+    "appliedAt": "2026-11-23",
+    "grossRevenue": 0,
+    "documents": []
+  },
+  {
+    "id": "biz_web_test_901",
+    "businessName": "Grand Spectra Events & Media",
+    "ownerName": "Aditi Rao",
+    "mobile": "+91 91234 56789",
+    "email": "aditi@grandspectra.com",
+    "category": "EVENT_MANAGEMENT",
+    "status": "APPROVED",
+    "city": "Bangalore",
+    "state": "Karnataka",
+    "pinCode": "560001",
+    "gstNumber": "",
+    "panNumber": "",
+    "bankName": "Axis Bank",
+    "accountNumber": "....9876",
+    "ifscCode": "UTIB0000123",
+    "appliedAt": "2026-11-10",
+    "grossRevenue": 0,
+    "documents": []
+  },
+  {
+    "id": "biz_theatre_1794316570703",
+    "businessName": "Prasad IMAX Multiplex",
+    "ownerName": "K. Prasad",
+    "mobile": "+91 99887 76655",
+    "email": "prasad@imax.com",
+    "category": "THEATRE_PARTNER",
+    "status": "APPROVED",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "pinCode": "500001",
+    "gstNumber": "",
+    "panNumber": "",
+    "bankName": "HDFC Bank",
+    "accountNumber": "••••0000",
+    "ifscCode": "HDFC0000001",
+    "appliedAt": "2026-11-10",
+    "grossRevenue": 0,
+    "documents": []
+  },
+  {
+    "id": "biz_theatre_001",
+    "businessName": "AMB Cinemas Gachibowli",
+    "ownerName": "Amarnath Gattem",
+    "category": "THEATRE_PARTNER",
+    "status": "APPROVED",
+    "mobile": "+91 98765 43210",
+    "email": "amar.amb@cinevenue.com",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "pinCode": "500032",
+    "gstNumber": "36AAAAA0000A1Z5",
+    "panNumber": "ABCDE1234F",
+    "bankName": "HDFC Bank",
+    "accountNumber": "••••5678",
+    "ifscCode": "HDFC0001234",
+    "appliedAt": "2026-10-15",
+    "grossRevenue": 485000,
+    "theatresCount": 1,
+    "screensCount": 7,
+    "documents": [
+      {
+        "name": "GST_Certificate.pdf",
+        "type": "GST",
+        "status": "VERIFIED",
+        "url": "#"
+      },
+      {
+        "name": "Theatre_Trade_License.pdf",
+        "type": "TRADE_LICENSE",
+        "status": "VERIFIED",
+        "url": "#"
+      },
+      {
+        "name": "Bank_Cancelled_Cheque.pdf",
+        "type": "BANK_CHEQUE",
+        "status": "VERIFIED",
+        "url": "#"
+      }
+    ]
+  },
+  {
+    "id": "biz_event_002",
+    "businessName": "Sunburn Arena Entertainment",
+    "ownerName": "Vikramaditya Roy",
+    "category": "EVENT_ORGANIZER",
+    "status": "APPROVED",
+    "mobile": "+91 98765 43220",
+    "email": "vikram@sunburnlive.in",
+    "city": "Hyderabad",
+    "state": "Telangana",
+    "pinCode": "500081",
+    "gstNumber": "36BBBBB1111B1Z2",
+    "panNumber": "BCDEF2345G",
+    "bankName": "ICICI Bank",
+    "accountNumber": "••••1234",
+    "ifscCode": "ICIC0000011",
+    "appliedAt": "2026-10-20",
+    "grossRevenue": 1250000,
+    "eventsCount": 3,
+    "documents": [
+      {
+        "name": "Event_GST_Registration.pdf",
+        "type": "GST",
+        "status": "VERIFIED",
+        "url": "#"
+      }
+    ]
+  },
+  {
+    "id": "biz_pending_003",
+    "businessName": "Royal Cinema Paradiso",
+    "ownerName": "Rajesh Khanna",
+    "category": "THEATRE_PARTNER",
+    "status": "APPROVED",
+    "mobile": "+91 98765 43230",
+    "email": "rajesh@royalparadiso.com",
+    "city": "Vijayawada",
+    "state": "Andhra Pradesh",
+    "pinCode": "520001",
+    "gstNumber": "37CCCCC2222C1Z8",
+    "panNumber": "CDEFG3456H",
+    "bankName": "State Bank of India",
+    "accountNumber": "••••4321",
+    "ifscCode": "SBIN0001234",
+    "appliedAt": "2026-11-08",
+    "grossRevenue": 0,
+    "theatresCount": 1,
+    "screensCount": 3,
+    "documents": [
+      {
+        "name": "Municipality_Trade_License.pdf",
+        "type": "TRADE_LICENSE",
+        "status": "PENDING",
+        "url": "#"
+      },
+      {
+        "name": "Owner_PAN_Card.pdf",
+        "type": "PAN",
+        "status": "PENDING",
+        "url": "#"
+      },
+      {
+        "status": "PENDING",
+        "url": "#",
+        "name": "Renewed_License_2026.pdf",
+        "type": "TRADE_LICENSE"
+      }
+    ],
+    "resubmissionNotes": "Attached 2026 renewed license",
+    "approvedAt": "2026-11-23T03:53:27.973Z"
+  }
+]

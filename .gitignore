@@ -27,6 +27,17 @@ android/build-error.txt
 
 scratch/
 android/app/src/main/res_backup/
+*.exe
+analyze_user_logo.cs
+inspect_images.cs
+master_logo_extractor.cs
+mobile_flutter/
+check_user.js
+check_user.mjs
+cinevenue_mobile/**/.gradle/
+cinevenue_mobile/**/local.properties
+cinevenue_mobile/**/.flutter-plugins-dependencies
+cinevenue_mobile/build/
 
 # Flutter / Dart
 .dart_tool/

@@ -41,7 +41,7 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKe
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    flowType: "implicit"
+    flowType: ((import.meta as any).env?.VITE_SUPABASE_AUTH_FLOW as any) || "implicit"
   },
   realtime: {
     params: {
@@ -51,4 +51,3 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKe
 });
 
 export default supabase;
-

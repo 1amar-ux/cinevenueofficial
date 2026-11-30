@@ -24,16 +24,6 @@ declare global {
 
 export function isValidAdminPasscode(passcode: string | undefined): boolean {
   if (!passcode) return false;
-  const isDev = process.env.NODE_ENV !== "production";
-  if (isDev) {
-    return (
-      passcode === "8888" ||
-      passcode === "admin8888" ||
-      passcode === (process.env.ADMIN_PASSCODE || "8888") ||
-      (!!process.env.SUPER_ADMIN_PASSWORD && passcode === process.env.SUPER_ADMIN_PASSWORD)
-    );
-  }
-  // Production mode: never accept hardcoded defaults; require explicit non-default secret
   const configured = process.env.ADMIN_PASSCODE;
   const superPassword = process.env.SUPER_ADMIN_PASSWORD;
   if (!configured && !superPassword) return false;

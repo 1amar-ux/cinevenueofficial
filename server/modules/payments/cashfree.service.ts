@@ -137,8 +137,13 @@ export class CashfreeService {
     orderStatus: string;
     paymentDetails?: any;
   }> {
-    if (orderId.startsWith("order_sim_") || !this.isConfigured()) {
-      // In sandbox simulation, verify directly
+    const isProd = env.CASHFREE_ENV === "PROD" || process.env.NODE_ENV === "production";
+
+    if (orderId.startsWith("order_sim_")) {
+      if (isProd || process.env.ALLOW_PAYMENT_SIMULATOR !== "true") {
+        throw new PaymentError("Simulated payment orders are strictly rejected. Real gateway authorization is required.");
+      }
+      // Allow only in explicit test simulation environments with ALLOW_PAYMENT_SIMULATOR=true
       return {
         isPaid: true,
         orderStatus: "PAID",
@@ -149,6 +154,10 @@ export class CashfreeService {
           verifiedAt: new Date().toISOString()
         }
       };
+    }
+
+    if (!this.isConfigured()) {
+      throw new PaymentError("Cashfree payment gateway is not configured on server.");
     }
 
     try {
@@ -196,7 +205,7 @@ export class CashfreeService {
    * Verify Webhook Signature
    */
   public verifyWebhookSignature(rawBody: string, signature: string, timestamp: string, customSecret?: string): boolean {
-    const secret = customSecret || env.CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY || "cf_test_secret";
+    const secret = customSecret || env.CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY || "";
     if (!secret || !signature || !timestamp) return false;
 
     const payload = `${timestamp}${rawBody}`;

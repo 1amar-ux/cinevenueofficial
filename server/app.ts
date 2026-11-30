@@ -12,10 +12,29 @@ export function createApp(): Express {
 
   // 1. Basic Security & Correlation Middleware
   app.use(requestIdMiddleware);
+
+  // Security Headers (HSTS, Frame Options, Sniff Protection)
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("X-XSS-Protection", "1; mode=block");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    next();
+  });
+
   const allowedOrigins = [
     "https://cinevenue.com",
+    "https://partners.cinevenue.com",
+    "https://staging.cinevenue.com",
+    "https://staging-partner.cinevenue.com",
+    "https://staging-partners.cinevenue.com",
     "http://localhost:3000",
+    "http://localhost:3001",
     "http://localhost:5173",
+    "http://localhost:8080",
     "capacitor://localhost",
     "https://localhost",
     "http://localhost"
@@ -25,22 +44,48 @@ export function createApp(): Express {
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (env.CORS_ORIGIN === "*") return callback(null, true);
-        const configured = env.CORS_ORIGIN.split(",").map((s) => s.trim());
-        if (
+        const configured = env.CORS_ORIGIN ? env.CORS_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean) : [];
+        const isAllowed =
           configured.includes(origin) ||
           allowedOrigins.includes(origin) ||
           origin.startsWith("capacitor://") ||
-          origin.startsWith("http://localhost") ||
-          origin.startsWith("https://localhost")
-        ) {
+          /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+          /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
+
+        if (isAllowed) {
           return callback(null, true);
         }
-        return callback(null, true);
+        return callback(new Error(`CORS blocked: Origin '${origin}' is not authorized.`));
       },
-      credentials: true
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "x-request-id", "x-admin-passcode", "x-theatre-id", "x-client-platform", "Cache-Control"]
     })
   );
+
+  // Brute-force rate limiting for authentication endpoints
+  const authRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  app.use((req, res, next) => {
+    const p = (req.originalUrl || req.path).toLowerCase();
+    if (p.includes("/login") || p.includes("/auth/")) {
+      const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "unknown_ip";
+      const now = Date.now();
+      const record = authRateLimitMap.get(ip);
+      if (!record || now > record.resetAt) {
+        authRateLimitMap.set(ip, { count: 1, resetAt: now + 60000 });
+      } else {
+        record.count++;
+        if (record.count > 20) {
+          res.setHeader("Retry-After", "60");
+          return res.status(429).json({
+            success: false,
+            message: "Too many authentication attempts. Please wait 60 seconds before trying again."
+          });
+        }
+      }
+    }
+    next();
+  });
 
   // 2. Request Parsers
   app.use((req, res, next) => {

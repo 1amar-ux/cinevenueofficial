@@ -133,6 +133,17 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   AnalyticsEngagementEvent: new Set([
     'id', 'eventType', 'entityType', 'entityId', 'entityTitle', 'category', 'city',
     'sessionId', 'userId', 'device', 'metadata', 'createdAt'
+  ]),
+  Partner: new Set([
+    'id', 'businessName', 'ownerName', 'category', 'status', 'mobile', 'email',
+    'businessAddress', 'city', 'state', 'pinCode', 'gstNumber', 'panNumber',
+    'bankName', 'accountNumber', 'ifscCode', 'branchName', 'grossRevenue',
+    'appliedAt', 'approvedAt', 'rejectionReason', 'moreInfoRequiredText',
+    'theatresCount', 'screensCount', 'eventsCount', 'activeLocationId',
+    'createdAt', 'updatedAt'
+  ]),
+  PartnerDocument: new Set([
+    'id', 'partnerId', 'name', 'type', 'fileUrl', 'status', 'uploadedAt'
   ])
 };
 
@@ -210,6 +221,7 @@ function sanitizeRecord(tableName: string, data: any) {
       delete normalized.feeConfigurationSnapshot;
     }
   } else if (tableName === "Booking") {
+    delete normalized.screenId;
     delete normalized.ticketSubtotal;
     delete normalized.ticket_subtotal;
     delete normalized.convenienceFeeTax;
@@ -232,6 +244,22 @@ function sanitizeRecord(tableName: string, data: any) {
     if (normalized.feeApplication !== undefined && normalized.fee_application === undefined) {
       normalized.fee_application = normalized.feeApplication;
     }
+  } else if (tableName === "Screen") {
+    if (normalized.status === "MAINTENANCE") {
+      normalized.status = "INACTIVE";
+      const facs = Array.isArray(normalized.facilities) ? [...normalized.facilities] : (normalized.facilities ? [normalized.facilities] : []);
+      if (!facs.includes("MAINTENANCE_LOCKED")) facs.push("MAINTENANCE_LOCKED");
+      normalized.facilities = facs;
+    }
+  } else if (tableName === "Seat") {
+    if (normalized.category) {
+      const u = String(normalized.category).toUpperCase();
+      if (u === "SILVER") normalized.category = "REGULAR";
+      else if (u === "GOLD" || u === "PLATINUM") normalized.category = "PREMIUM";
+      else if (u === "SOFA") normalized.category = "COUPLE";
+    }
+    delete normalized.colIndex;
+    delete normalized.isAisle;
   } else if (tableName === "MovieFeeAuditLog") {
     if (normalized.feeConfigId !== undefined && normalized.fee_config_id === undefined) {
       normalized.fee_config_id = normalized.feeConfigId;
@@ -294,7 +322,9 @@ function sanitizeRecord(tableName: string, data: any) {
       !(v instanceof Date) &&
       k !== "service_controls" &&
       k !== "serviceControls" &&
-      k !== "metadata"
+      k !== "metadata" &&
+      k !== "seatingConfig" &&
+      k !== "facilities"
     ) {
       continue;
     }
@@ -388,9 +418,28 @@ const TABLES_WITHOUT_UPDATED_AT = new Set([
   "CineCoinTransaction"
 ]);
 
+const bookingScreenMap = new Map<string, string>();
+
 function normalizeReturnedRecord(tableName: string, data: any): any {
   if (!data || typeof data !== "object") return data;
   if (Array.isArray(data)) return data.map((item) => normalizeReturnedRecord(tableName, item));
+  if ((tableName === "Booking" || tableName === "booking") && data) {
+    const sId = data.screenId || bookingScreenMap.get(data.id) || (typeof data.feeSnapshot === "object" && data.feeSnapshot?.screenId) || null;
+    return {
+      ...data,
+      screenId: sId
+    };
+  }
+  if (tableName === "Screen" && data) {
+    let resolvedStatus = data.status;
+    if (data.status === "INACTIVE" && Array.isArray(data.facilities) && data.facilities.includes("MAINTENANCE_LOCKED")) {
+      resolvedStatus = "MAINTENANCE";
+    }
+    return {
+      ...data,
+      status: resolvedStatus
+    };
+  }
   if (tableName === "app_settings") {
     return {
       ...data,
@@ -568,6 +617,9 @@ function createSupabaseTableProxy(tableName: string) {
       if (!dataToInsert.id) {
         dataToInsert.id = `${tableName.toLowerCase().slice(0, 3)}_${Math.random().toString(36).substring(2, 10)}`;
       }
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        bookingScreenMap.set(dataToInsert.id, args.data.screenId);
+      }
       if (hasUpdatedAt) {
         dataToInsert.updatedAt = dataToInsert.updatedAt || new Date().toISOString();
       }
@@ -575,7 +627,11 @@ function createSupabaseTableProxy(tableName: string) {
       if (error) {
         throw new Error(`[SupabaseProxy:${tableName}] create error: ${error.message}`);
       }
-      return normalizeReturnedRecord(tableName, data);
+      const normalized = normalizeReturnedRecord(tableName, data);
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        normalized.screenId = args.data.screenId;
+      }
+      return normalized;
     },
 
     async createMany(args: any) {
@@ -811,7 +867,12 @@ const TABLE_MAP: { [key: string]: string } = {
   cinecoinwallet: "CineCoinWallet",
   cineCoinWallet: "CineCoinWallet",
   cinecointransaction: "CineCoinTransaction",
-  cineCoinTransaction: "CineCoinTransaction"
+  cineCoinTransaction: "CineCoinTransaction",
+  partner: "partners",
+  Partner: "partners",
+  partnerdocument: "partner_documents",
+  partnerDocument: "partner_documents",
+  PartnerDocument: "partner_documents"
 };
 
 function initPrismaClient(): PrismaClient {
@@ -848,7 +909,10 @@ function initPrismaClient(): PrismaClient {
           };
         }
         if (prop === "$transaction") {
-          return async (fnOrArray: any) => {
+          return async (fnOrArray: any, options?: any) => {
+            if (prismaConnected && typeof target.$transaction === "function") {
+              return await target.$transaction(fnOrArray, options);
+            }
             if (typeof fnOrArray === "function") {
               return fnOrArray(hybridClient);
             }

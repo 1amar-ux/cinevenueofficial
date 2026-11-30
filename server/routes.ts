@@ -3,6 +3,7 @@ import authRoutes from "./modules/auth/auth.routes";
 import movieRoutes from "./modules/movies/movie.routes";
 import theatreRoutes from "./modules/theatres/theatre.routes";
 import { theatreManagerOperationsRouter } from "./modules/theatres/theatreManagerOperations.routes";
+import { theatreAdvancedOperationsRouter } from "./modules/theatres/theatreAdvancedOperations.routes";
 import showRoutes from "./modules/shows/show.routes";
 import bookingRoutes from "./modules/bookings/booking.routes";
 import movieFeeRoutes from "./modules/bookings/movieFee.routes";
@@ -30,6 +31,7 @@ import proposalsRouter from "./modules/proposals/proposals.routes";
 import pricingRouter from "./modules/pricing/pricing.routes";
 import feedbackRouter from "./modules/feedback/feedback.routes";
 import conciergeRoutes from "./modules/ai/concierge.routes";
+import partnerRoutes from "./modules/partners/partner.routes";
 
 const router = Router();
 
@@ -81,6 +83,7 @@ router.get("/ready", async (req, res) => {
 // ==========================================
 router.use("/auth", authRoutes);
 router.use("/movies", movieRoutes);
+router.use("/theatres", theatreAdvancedOperationsRouter);
 router.use("/theatres", theatreManagerOperationsRouter);
 router.use("/theatres", theatreRoutes);
 router.use("/shows", showRoutes);
@@ -111,6 +114,8 @@ router.use("/", posRoutes); // Mounts /admin/integrations and /webhooks/pos
 router.use("/", proposalsRouter); // Mounts /proposals and /admin/proposals
 router.use("/gemini", conciergeRoutes);
 router.use("/concierge", conciergeRoutes);
+router.use("/partners", partnerRoutes);
+router.use("/admin/partners", partnerRoutes);
 
 // ==========================================
 // 2A. RAZORPAY STANDARD WEB CHECKOUT ENDPOINTS

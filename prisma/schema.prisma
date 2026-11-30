@@ -30,6 +30,7 @@ enum TheatreStatus {
 enum ScreenStatus {
   ACTIVE
   INACTIVE
+  MAINTENANCE
 }
 
 enum SeatCategory {
@@ -226,7 +227,13 @@ model Theatre {
   address         String
   city            String
   state           String
+  pincode         String?
   phone           String?
+  email           String?
+  gstNumber       String?
+  ownerName       String?
+  ownerEmail      String?
+  ownerPhone      String?
   status          TheatreStatus @default(ACTIVE)
   integrationType String        @default("CINEVENUE_MANAGED") // CINEVENUE_MANAGED, EXTERNAL_API, POS_INTEGRATION, MANUAL
 
@@ -277,20 +284,29 @@ model TheatreBankAccount {
 }
 
 model Screen {
-  id          String       @id @default(cuid())
-  theatreId   String
-  name        String
-  capacity    Int
-  status      ScreenStatus @default(ACTIVE)
+  id            String       @id @default(cuid())
+  theatreId     String
+  name          String
+  screenNumber  Int?
+  screenType    String       @default("2D") // 2D, 3D, IMAX, 4DX, Dolby Atmos, Luxe Recliner
+  soundSystem   String?
+  projection    String?
+  capacity      Int
+  facilities    Json?
+  seatingConfig Json?
+  managerId     String?
+  status        ScreenStatus @default(ACTIVE)
 
-  theatre     Theatre      @relation(fields: [theatreId], references: [id], onDelete: Cascade)
-  seats       Seat[]
-  shows       Show[]
+  theatre       Theatre      @relation(fields: [theatreId], references: [id], onDelete: Cascade)
+  seats         Seat[]
+  shows         Show[]
+  bookings      Booking[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@index([theatreId])
+  @@index([status])
 }
 
 model Seat {
@@ -301,6 +317,8 @@ model Seat {
   category      SeatCategory  @default(REGULAR)
   price         Decimal       @db.Decimal(10, 2)
   status        SeatStatus    @default(AVAILABLE)
+  colIndex      Int?
+  isAisle       Boolean       @default(false)
 
   screen        Screen        @relation(fields: [screenId], references: [id], onDelete: Cascade)
   showSeats     ShowSeat[]
@@ -396,6 +414,8 @@ model Booking {
   posHoldId          String?
 
   theatre         Theatre       @relation(fields: [theatreId], references: [id])
+  screenId        String?
+  screen          Screen?       @relation(fields: [screenId], references: [id])
   show            Show          @relation(fields: [showId], references: [id])
   user            User?         @relation(fields: [userId], references: [id])
 
@@ -407,6 +427,7 @@ model Booking {
   updatedAt       DateTime      @updatedAt
 
   @@index([theatreId])
+  @@index([screenId])
   @@index([showId])
   @@index([userId])
   @@index([bookingNumber])
@@ -1301,3 +1322,81 @@ model UserFeedback {
   @@index([createdAt])
   @@map("user_feedbacks")
 }
+
+// ==========================================
+// 20. CINEVENUE PARTNER ECOSYSTEM
+// ==========================================
+
+enum PartnerCategory {
+  THEATRE_PARTNER
+  EVENT_ORGANIZER
+  EVENT_MANAGEMENT
+  PRODUCTION_HOUSE
+  ENTERTAINMENT_PARTNER
+}
+
+enum PartnerApprovalStatus {
+  PENDING
+  UNDER_REVIEW
+  MORE_INFO_REQUIRED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model Partner {
+  id                    String                @id @default(cuid())
+  businessName          String                @map("business_name")
+  ownerName             String                @map("owner_name")
+  category              PartnerCategory       @default(THEATRE_PARTNER)
+  status                PartnerApprovalStatus @default(PENDING)
+  mobile                String
+  email                 String
+  businessAddress       String?               @map("business_address")
+  city                  String                @default("Hyderabad")
+  state                 String                @default("Telangana")
+  pinCode               String                @default("500001") @map("pin_code")
+  gstNumber             String?               @map("gst_number")
+  panNumber             String?               @map("pan_number")
+  bankName              String?               @map("bank_name")
+  accountNumber         String?               @map("account_number")
+  ifscCode              String?               @map("ifsc_code")
+  branchName            String?               @map("branch_name")
+  grossRevenue          Decimal               @default(0) @db.Decimal(14, 2) @map("gross_revenue")
+  appliedAt             DateTime              @default(now()) @map("applied_at")
+  approvedAt            DateTime?             @map("approved_at")
+  rejectionReason       String?               @map("rejection_reason")
+  moreInfoRequiredText  String?               @map("more_info_required_text")
+  theatresCount         Int                   @default(0) @map("theatres_count")
+  screensCount          Int                   @default(0) @map("screens_count")
+  eventsCount           Int                   @default(0) @map("events_count")
+  activeLocationId      String?               @map("active_location_id")
+
+  documents             PartnerDocument[]
+
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([category])
+  @@index([email])
+  @@index([mobile])
+  @@index([city])
+  @@map("partners")
+}
+
+model PartnerDocument {
+  id          String   @id @default(cuid())
+  partnerId   String   @map("partner_id")
+  name        String
+  type        String   // "GST", "PAN", "TRADE_LICENSE", "BANK_CHEQUE", "IDENTITY_PROOF"
+  fileUrl     String   @map("file_url")
+  status      String   @default("PENDING") // "PENDING", "VERIFIED", "REJECTED"
+  uploadedAt  DateTime @default(now()) @map("uploaded_at")
+
+  partner     Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+  @@map("partner_documents")
+}
+

@@ -152,7 +152,7 @@ async function startServer() {
       }
 
       const keySecret = process.env.RAZORPAY_KEY_SECRET;
-      
+
       // If live keySecret is provided and signature is passed, verify cryptographic HMAC SHA256
       if (keySecret && razorpay_signature) {
         const signaturePayload = `${razorpay_order_id}|${razorpay_payment_id}`;
@@ -192,7 +192,7 @@ async function startServer() {
   // ==========================================
   // LOCAL DEMO MOCK APIS (Ensure seamless UX)
   // ==========================================
-  
+
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", service: "CineVenue Full Stack API" });
   });
@@ -945,8 +945,8 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const discAmt = new Decimal(b.discountAmount !== undefined ? b.discountAmount : (b.discount || 0));
       const coinAmt = new Decimal(b.cinecoinDiscount !== undefined ? b.cinecoinDiscount : (b.coinsRedeemed || 0));
 
-      const customerPaid = b.totalPrice !== undefined 
-        ? new Decimal(b.totalPrice) 
+      const customerPaid = b.totalPrice !== undefined
+        ? new Decimal(b.totalPrice)
         : (b.totalAmount !== undefined ? new Decimal(b.totalAmount) : ticketAmt.plus(totalFees).plus(taxAmt).minus(discAmt).minus(coinAmt));
 
       const tCount = Array.isArray(b.seats) ? b.seats.length : (typeof b.seats === 'string' ? b.seats.split(',').filter(Boolean).length : 1);
@@ -1383,8 +1383,8 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
   // 4. SERVER-SIDE AUTHORITATIVE PRICE CALCULATION (Fee Engine Driven)
   app.post(["/api/bookings/calculate-price", "/api/booking/calculate-price"], (req, res) => {
     try {
-      const { 
-        theatreName = "PVR Nexus", date = "2026-08-28", timeSlot = "07:00 PM", 
+      const {
+        theatreName = "PVR Nexus", date = "2026-08-28", timeSlot = "07:00 PM",
         seatNumbers, couponCode, movieTitle, city = "Hyderabad", paymentMethod = "UPI",
         ticketPrice, quantity, isEvent
       } = req.body;
@@ -1468,17 +1468,17 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
   // 5. CREATE BOOKING (AUTHORITATIVE DYNAMIC FEE RECORDING & PERSISTENCE)
   app.post("/api/bookings", (req, res) => {
     try {
-      const { 
+      const {
         idempotencyKey, paymentId,
-        movieTitle, theatreName, screenName = "Audi 1", 
+        movieTitle, theatreName, screenName = "Audi 1",
         seats, date, timeSlot, userEmail, userName, mobileNumber, city = "Hyderabad",
         couponCode, paymentMethod = "UPI"
       } = req.body;
 
       // Check Idempotency: Prevent double counting or duplicate booking creation
       if (idempotencyKey || paymentId) {
-        const existing = inMemoryBookings.find(b => 
-          (idempotencyKey && b.idempotencyKey === idempotencyKey) || 
+        const existing = inMemoryBookings.find(b =>
+          (idempotencyKey && b.idempotencyKey === idempotencyKey) ||
           (paymentId && b.paymentId === paymentId)
         );
         if (existing) {
@@ -1609,10 +1609,10 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
   // 6. THEATRE POS COUNTER BOOKING (Same Authoritative Inventory)
   app.post("/api/theatre/pos/book", (req, res) => {
     try {
-      const { 
-        theatreName, screenName = "Audi 1", movieTitle, date, timeSlot, 
-        seats, customerName = "Walk-in Counter Guest", customerPhone = "", 
-        paymentMethod = "CASH", staffId = "STAFF-POS-01" 
+      const {
+        theatreName, screenName = "Audi 1", movieTitle, date, timeSlot,
+        seats, customerName = "Walk-in Counter Guest", customerPhone = "",
+        paymentMethod = "CASH", staffId = "STAFF-POS-01"
       } = req.body;
 
       if (!theatreName || !movieTitle || !Array.isArray(seats) || seats.length === 0) {
@@ -1694,7 +1694,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       if (!email) {
         return res.json(inMemoryBookings);
       }
-      const userBookings = inMemoryBookings.filter(b => 
+      const userBookings = inMemoryBookings.filter(b =>
         !b.userEmail || b.userEmail.toLowerCase() === email.toLowerCase()
       );
       res.json(userBookings);
@@ -1764,7 +1764,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
         return res.status(400).json({ success: false, message: "QR Token is required." });
       }
 
-      const booking = inMemoryBookings.find(b => 
+      const booking = inMemoryBookings.find(b =>
         b.qrCodeData === qrToken || b.id === qrToken || qrToken.includes(b.id)
       );
 
@@ -2925,7 +2925,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
     }
     const filtered = inMemoryEventRequests.filter(
       r => r.customerId?.toLowerCase() === String(customerId).toLowerCase() ||
-           r.userEmail?.toLowerCase() === String(customerId).toLowerCase()
+        r.userEmail?.toLowerCase() === String(customerId).toLowerCase()
     );
     res.json({
       success: true,
@@ -2944,7 +2944,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
 
   app.post("/api/events/requests", (req, res) => {
     const body = req.body || {};
-    
+
     // Support flexible naming conventions across components
     const eventName = body.eventName || body.title || body.name || "Untitled CineVenue Event";
     const eventCategory = body.eventCategory || body.eventType || body.category || "Pre-Release Events";
@@ -2954,7 +2954,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
     const eventTime = body.eventTime || body.preferredTime || "18:00";
     const venue = body.venue || body.venuePreference || body.venueName || "To Be Finalized";
     const location = body.location || body.city || "Hyderabad";
-    
+
     // Parse budget
     let budget = 0;
     if (typeof body.budget === "number") {
@@ -2965,14 +2965,14 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       budget = 500000;
     }
 
-    const requiredServices = Array.isArray(body.requiredServices) 
-      ? body.requiredServices 
+    const requiredServices = Array.isArray(body.requiredServices)
+      ? body.requiredServices
       : Array.isArray(body.servicesRequired)
-      ? body.servicesRequired
-      : ["Sound", "Lighting", "Stage & Truss"];
+        ? body.servicesRequired
+        : ["Sound", "Lighting", "Stage & Truss"];
 
     const specialRequirements = body.specialRequirements || body.otherServicesText || body.requirements || "";
-    
+
     // Client Details
     const clientName = body.clientName || body.fullName || (body.userEmail ? body.userEmail.split("@")[0] : "Client Organizer");
     const clientPhone = body.clientPhone || body.phone || "+91 98490 00000";
@@ -3125,7 +3125,7 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       .filter(r => {
         if (!email) return true;
         return r.userEmail?.toLowerCase() === String(email).toLowerCase() ||
-               r.customerId?.toLowerCase() === String(email).toLowerCase();
+          r.customerId?.toLowerCase() === String(email).toLowerCase();
       })
       .map(r => ({
         requestId: r.requestId || r.id,
@@ -3380,11 +3380,11 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
     try {
       const body = req.body || {};
 
-      const isMovieProduction = 
-        body.category === "MOVIE_PRODUCTION" || 
+      const isMovieProduction =
+        body.category === "MOVIE_PRODUCTION" ||
         body.proposalType === "MOVIE_PRODUCTION" ||
         body.serviceType === "Film Production" ||
-        Boolean(body.genre) || 
+        Boolean(body.genre) ||
         Boolean(body.productionType);
 
       const category = isMovieProduction ? "MOVIE_PRODUCTION" : "EVENT";
@@ -3419,9 +3419,9 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
         return res.status(400).json({ success: false, message: "City is required." });
       }
       if (!projectName) {
-        return res.status(400).json({ 
-          success: false, 
-          message: isMovieProduction ? "Project Title is required." : "Project / Event Name is required." 
+        return res.status(400).json({
+          success: false,
+          message: isMovieProduction ? "Project Title is required." : "Project / Event Name is required."
         });
       }
       if (isMovieProduction) {
@@ -3463,19 +3463,19 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const servicesRequired = Array.isArray(body.servicesRequired)
         ? body.servicesRequired
         : typeof body.servicesRequired === "string" && body.servicesRequired.trim()
-        ? body.servicesRequired.split(",").map((s: string) => s.trim())
-        : [];
+          ? body.servicesRequired.split(",").map((s: string) => s.trim())
+          : [];
 
       // File Attachments
       const attachments = Array.isArray(body.attachments)
         ? body.attachments.map((att: any, idx: number) => ({
-            id: att.id || `ATT-${Date.now()}-${idx}`,
-            name: att.name || `Attachment-${idx + 1}`,
-            size: Number(att.size) || 0,
-            type: att.type || "application/octet-stream",
-            url: att.url || att.dataUrl || "",
-            uploadedAt: new Date().toISOString()
-          }))
+          id: att.id || `ATT-${Date.now()}-${idx}`,
+          name: att.name || `Attachment-${idx + 1}`,
+          size: Number(att.size) || 0,
+          type: att.type || "application/octet-stream",
+          url: att.url || att.dataUrl || "",
+          uploadedAt: new Date().toISOString()
+        }))
         : [];
 
       const proposalId = generateProposalReferenceId(isMovieProduction);
@@ -3830,27 +3830,27 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
 
       const lineItems = Array.isArray(body.lineItems) && body.lineItems.length > 0
         ? body.lineItems.map((li: any, idx: number) => {
-            const quantity = Number(li.quantity) || 1;
-            const unitPrice = Number(li.unitPrice) || 0;
-            return {
-              id: li.id || `LI-${idx + 1}`,
-              item: li.item || "Production Service",
-              description: li.description || "",
-              quantity,
-              unitPrice,
-              subtotal: quantity * unitPrice
-            };
-          })
+          const quantity = Number(li.quantity) || 1;
+          const unitPrice = Number(li.unitPrice) || 0;
+          return {
+            id: li.id || `LI-${idx + 1}`,
+            item: li.item || "Production Service",
+            description: li.description || "",
+            quantity,
+            unitPrice,
+            subtotal: quantity * unitPrice
+          };
+        })
         : [
-            {
-              id: "LI-1",
-              item: proposal.serviceType || "Event Management Service",
-              description: proposal.projectName || "General Service",
-              quantity: 1,
-              unitPrice: proposal.estimatedBudget || 100000,
-              subtotal: proposal.estimatedBudget || 100000
-            }
-          ];
+          {
+            id: "LI-1",
+            item: proposal.serviceType || "Event Management Service",
+            description: proposal.projectName || "General Service",
+            quantity: 1,
+            unitPrice: proposal.estimatedBudget || 100000,
+            subtotal: proposal.estimatedBudget || 100000
+          }
+        ];
 
       const subtotal = lineItems.reduce((acc: number, item: any) => acc + item.subtotal, 0);
       const taxRatePercent = Number(body.taxRatePercent) !== undefined ? Number(body.taxRatePercent) : 18;
@@ -4310,9 +4310,9 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
 
-      const alreadyClaimed = inMemoryClaims.find(c => 
-        c.userId === userId && 
-        c.rewardType === "DAILY_LOGIN" && 
+      const alreadyClaimed = inMemoryClaims.find(c =>
+        c.userId === userId &&
+        c.rewardType === "DAILY_LOGIN" &&
         new Date(c.claimDate) >= startOfDay
       );
 
@@ -4471,9 +4471,9 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
 
-      const alreadySpunToday = inMemoryClaims.find(c => 
-        c.userId === userId && 
-        c.rewardType === "DAILY_SPIN" && 
+      const alreadySpunToday = inMemoryClaims.find(c =>
+        c.userId === userId &&
+        c.rewardType === "DAILY_SPIN" &&
         new Date(c.claimDate) >= startOfDay
       );
 
@@ -4485,12 +4485,12 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const segments = (cineCoinSettings.spinWheel?.rewards && cineCoinSettings.spinWheel.rewards.length > 0)
         ? cineCoinSettings.spinWheel.rewards
         : [
-            { label: "100 CineCoins", coins: 100, probability: 40, enabled: true },
-            { label: "200 CineCoins", coins: 200, probability: 30, enabled: true },
-            { label: "500 CineCoins", coins: 500, probability: 15, enabled: true },
-            { label: "1,000 CineCoins", coins: 1000, probability: 10, enabled: true },
-            { label: "2,000 CineCoins", coins: 2000, probability: 5, enabled: true }
-          ];
+          { label: "100 CineCoins", coins: 100, probability: 40, enabled: true },
+          { label: "200 CineCoins", coins: 200, probability: 30, enabled: true },
+          { label: "500 CineCoins", coins: 500, probability: 15, enabled: true },
+          { label: "1,000 CineCoins", coins: 1000, probability: 10, enabled: true },
+          { label: "2,000 CineCoins", coins: 2000, probability: 5, enabled: true }
+        ];
 
       const activeSegments = segments.filter(s => s.enabled !== false);
       const totalWeight = activeSegments.reduce((sum, seg) => sum + (seg.probability || 10), 0);
@@ -4552,9 +4552,9 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
 
-      const alreadyClaimed = inMemoryClaims.find(c => 
-        c.userId === userId && 
-        c.rewardType === "DAILY_LOGIN" && 
+      const alreadyClaimed = inMemoryClaims.find(c =>
+        c.userId === userId &&
+        c.rewardType === "DAILY_LOGIN" &&
         new Date(c.claimDate) >= startOfDay
       );
 
@@ -4993,6 +4993,240 @@ Keep responses conversational, helpful, sophisticated, and under 200 words. Alwa
       frozenWallets: wallets.filter(w => w.status !== "Active").length,
       totalTransactions: inMemoryTransactions.length,
       conversionRate: `${cineCoinSettings.coinValue.coins} CC = ₹${cineCoinSettings.coinValue.rupees}`
+    });
+  });
+
+  // ==========================================
+  // CINEVENUE PARTNER ECOSYSTEM & KYC APIS
+  // ==========================================
+
+  const PARTNERS_STORE_PATH = path.join(process.cwd(), "partners_db.json");
+
+  const INITIAL_PARTNERS_SEED = [
+    {
+      id: "biz_theatre_001",
+      businessName: "AMB Cinemas Gachibowli",
+      ownerName: "Amarnath Gattem",
+      category: "THEATRE_PARTNER",
+      status: "APPROVED",
+      mobile: "+91 98765 43210",
+      email: "amar.amb@cinevenue.com",
+      city: "Hyderabad",
+      state: "Telangana",
+      pinCode: "500032",
+      gstNumber: "36AAAAA0000A1Z5",
+      panNumber: "ABCDE1234F",
+      bankName: "HDFC Bank",
+      accountNumber: "••••5678",
+      ifscCode: "HDFC0001234",
+      appliedAt: "2026-10-15",
+      grossRevenue: 485000,
+      theatresCount: 1,
+      screensCount: 7,
+      documents: [
+        { name: "GST_Certificate.pdf", type: "GST", status: "VERIFIED", url: "#" },
+        { name: "Theatre_Trade_License.pdf", type: "TRADE_LICENSE", status: "VERIFIED", url: "#" },
+        { name: "Bank_Cancelled_Cheque.pdf", type: "BANK_CHEQUE", status: "VERIFIED", url: "#" },
+      ],
+    },
+    {
+      id: "biz_event_002",
+      businessName: "Sunburn Arena Entertainment",
+      ownerName: "Vikramaditya Roy",
+      category: "EVENT_ORGANIZER",
+      status: "APPROVED",
+      mobile: "+91 98765 43220",
+      email: "vikram@sunburnlive.in",
+      city: "Hyderabad",
+      state: "Telangana",
+      pinCode: "500081",
+      gstNumber: "36BBBBB1111B1Z2",
+      panNumber: "BCDEF2345G",
+      bankName: "ICICI Bank",
+      accountNumber: "••••1234",
+      ifscCode: "ICIC0000011",
+      appliedAt: "2026-10-20",
+      grossRevenue: 1250000,
+      eventsCount: 3,
+      documents: [
+        { name: "Event_GST_Registration.pdf", type: "GST", status: "VERIFIED", url: "#" },
+      ],
+    },
+    {
+      id: "biz_pending_003",
+      businessName: "Royal Cinema Paradiso",
+      ownerName: "Rajesh Khanna",
+      category: "THEATRE_PARTNER",
+      status: "PENDING",
+      mobile: "+91 98765 43230",
+      email: "rajesh@royalparadiso.com",
+      city: "Vijayawada",
+      state: "Andhra Pradesh",
+      pinCode: "520001",
+      gstNumber: "37CCCCC2222C1Z8",
+      panNumber: "CDEFG3456H",
+      bankName: "State Bank of India",
+      accountNumber: "••••4321",
+      ifscCode: "SBIN0001234",
+      appliedAt: "2026-11-08",
+      grossRevenue: 0,
+      theatresCount: 1,
+      screensCount: 3,
+      documents: [
+        { name: "Municipality_Trade_License.pdf", type: "TRADE_LICENSE", status: "PENDING", url: "#" },
+        { name: "Owner_PAN_Card.pdf", type: "PAN", status: "PENDING", url: "#" },
+      ],
+    },
+  ];
+
+  let inMemoryPartners: any[] = [...INITIAL_PARTNERS_SEED];
+
+  function loadPartnersStore() {
+    try {
+      if (fs.existsSync(PARTNERS_STORE_PATH)) {
+        inMemoryPartners = JSON.parse(fs.readFileSync(PARTNERS_STORE_PATH, "utf-8"));
+      } else {
+        fs.writeFileSync(PARTNERS_STORE_PATH, JSON.stringify(INITIAL_PARTNERS_SEED, null, 2), "utf-8");
+      }
+    } catch (e) {
+      console.warn("Failed to read partners store, using in-memory seed:", e);
+    }
+  }
+
+  function savePartnersStore() {
+    try {
+      fs.writeFileSync(PARTNERS_STORE_PATH, JSON.stringify(inMemoryPartners, null, 2), "utf-8");
+    } catch (e) {
+      console.error("Failed to persist partners store:", e);
+    }
+  }
+
+  loadPartnersStore();
+
+  // 1. GET ALL PARTNERS
+  app.get("/api/partners", (req, res) => {
+    const { status, category, search } = req.query;
+    let list = [...inMemoryPartners];
+
+    if (status && status !== "ALL") {
+      list = list.filter((p) => p.status === status);
+    }
+    if (category && category !== "ALL") {
+      list = list.filter((p) => p.category === category);
+    }
+    if (search) {
+      const q = String(search).toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.businessName.toLowerCase().includes(q) ||
+          p.ownerName.toLowerCase().includes(q) ||
+          p.city.toLowerCase().includes(q) ||
+          p.mobile.includes(q)
+      );
+    }
+
+    res.json({ success: true, count: list.length, partners: list });
+  });
+
+  // 2. GET SINGLE PARTNER
+  app.get("/api/partners/:id", (req, res) => {
+    const partner = inMemoryPartners.find((p) => p.id === req.params.id);
+    if (!partner) {
+      return res.status(404).json({ success: false, message: "Partner not found" });
+    }
+    res.json({ success: true, partner });
+  });
+
+  // 3. REGISTER NEW PARTNER (From Partner App "Become a CineVenue Partner")
+  app.post(["/api/partners", "/api/partners/register"], (req, res) => {
+    const {
+      businessName,
+      ownerName,
+      mobile,
+      email,
+      category,
+      city,
+      state,
+      pinCode,
+      gstNumber,
+      panNumber,
+      bankName,
+      accountNumber,
+      ifscCode,
+      documents
+    } = req.body;
+
+    if (!businessName || !ownerName || !mobile || !email || !category) {
+      return res.status(400).json({
+        success: false,
+        message: "Missing mandatory partner particulars (businessName, ownerName, mobile, email, category)."
+      });
+    }
+
+    const newPartner = {
+      id: req.body.id || `biz_${category.toLowerCase().split("_")[0]}_${Date.now()}`,
+      businessName,
+      ownerName,
+      mobile,
+      email,
+      category,
+      status: "PENDING",
+      city: city || "Hyderabad",
+      state: state || "Telangana",
+      pinCode: pinCode || "500001",
+      gstNumber: gstNumber || "",
+      panNumber: panNumber || "",
+      bankName: bankName || "HDFC Bank",
+      accountNumber: accountNumber || "••••0000",
+      ifscCode: ifscCode || "HDFC0000001",
+      appliedAt: new Date().toISOString().split("T")[0],
+      grossRevenue: 0,
+      documents: Array.isArray(documents) ? documents : []
+    };
+
+    inMemoryPartners.unshift(newPartner);
+    savePartnersStore();
+
+    res.status(201).json({
+      success: true,
+      message: "Application submitted to CineVenue Founder Admin Panel for verification.",
+      partner: newPartner
+    });
+  });
+
+  // 4. UPDATE PARTNER STATUS (Founder Review: Approve, Reject, More Info, Suspend)
+  app.patch("/api/partners/:id/status", (req, res) => {
+    const { id } = req.params;
+    const { status, rejectionReason, moreInfoRequiredText } = req.body;
+
+    const partner = inMemoryPartners.find((p) => p.id === id);
+    if (!partner) {
+      return res.status(404).json({ success: false, message: "Partner record not found." });
+    }
+
+    partner.status = status;
+    if (rejectionReason !== undefined) partner.rejectionReason = rejectionReason;
+    if (moreInfoRequiredText !== undefined) partner.moreInfoRequiredText = moreInfoRequiredText;
+
+    savePartnersStore();
+
+    res.json({
+      success: true,
+      message: `Partner status transitioned to ${status}.`,
+      partner
+    });
+  });
+
+  // 5. GET PARTNER STATS
+  app.get("/api/partners/stats/summary", (req, res) => {
+    const total = inMemoryPartners.length;
+    const pending = inMemoryPartners.filter((p) => p.status === "PENDING" || p.status === "UNDER_REVIEW").length;
+    const approved = inMemoryPartners.filter((p) => p.status === "APPROVED").length;
+    const suspended = inMemoryPartners.filter((p) => p.status === "SUSPENDED").length;
+
+    res.json({
+      success: true,
+      stats: { total, pending, approved, suspended }
     });
   });
 

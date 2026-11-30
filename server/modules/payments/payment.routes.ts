@@ -563,7 +563,7 @@ router.post(["/cashfree/webhook", "/webhook/cashfree"], async (req: Request, res
 // 7. Authoritative Sandbox Test Confirmation (Only allowed in non-production testmode)
 router.post("/test-confirm", optionalAuthenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!razorpayService.isTestMode() && env.CASHFREE_ENV === "PROD") {
+    if (process.env.NODE_ENV === "production" || env.CASHFREE_ENV === "PROD" || !razorpayService.isTestMode()) {
       throw new ForbiddenError("Test payment confirmation is strictly disabled in production mode.");
     }
 

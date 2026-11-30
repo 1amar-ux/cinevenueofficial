@@ -1,7 +1,14 @@
 import dotenv from "dotenv";
+import path from "path";
+import fs from "fs";
 import { z } from "zod";
 
-dotenv.config();
+const envFile = process.env.ENV_FILE || (process.env.NODE_ENV === "staging" ? ".env.staging" : ".env");
+if (fs.existsSync(path.resolve(process.cwd(), envFile))) {
+  dotenv.config({ path: path.resolve(process.cwd(), envFile) });
+} else {
+  dotenv.config();
+}
 
 const envSchema = z.object({
   NODE_ENV: z.string().default("development"),
@@ -66,7 +73,9 @@ const envSchema = z.object({
 
   // CORS & Network
   CORS_ORIGIN: z.string().default("*"),
-  FRONTEND_URL: z.string().optional().default("http://localhost:3000")
+  FRONTEND_URL: z.string().optional().default("http://localhost:3000"),
+  PARTNER_URL: z.string().optional().default("http://localhost:3001"),
+  DIRECT_DATABASE_URL: z.string().optional()
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

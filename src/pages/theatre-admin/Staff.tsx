@@ -1,8 +1,10 @@
-import React, { useState } from "react";
-import { Users, Plus, Shield, ShieldCheck, Mail, Trash2, Key, Info } from "lucide-react";
+import React, { useState, useEffect, useCallback } from "react";
+import { Users, Plus, Shield, ShieldCheck, Mail, Trash2, Key, Info, Loader2, AlertCircle, RefreshCw } from "lucide-react";
+import { api } from "../../services/api";
 
 export interface VenueStaff {
   id: string;
+  theatreId?: string;
   name: string;
   email: string;
   role: "Manager" | "Cashier" | "Scanner";
@@ -12,6 +14,7 @@ export interface VenueStaff {
     scanTickets: boolean;
     financials: boolean;
   };
+  status?: string;
 }
 
 interface StaffProps {
@@ -19,56 +22,94 @@ interface StaffProps {
 }
 
 export default function Staff({ theatreId }: StaffProps) {
-  const [staffList, setStaffList] = useState<VenueStaff[]>(() => {
-    const cached = localStorage.getItem(`cine_staff_${theatreId}`);
-    if (cached) return JSON.parse(cached);
-    return [
-      { id: "st-1", name: "Ramesh Kumar", email: "ramesh.k@cinevenue.com", role: "Manager", permissions: { editSchedules: true, concessions: true, scanTickets: true, financials: true } },
-      { id: "st-2", name: "Anjali Gupta", email: "anjali.g@cinevenue.com", role: "Cashier", permissions: { editSchedules: false, concessions: true, scanTickets: true, financials: false } },
-      { id: "st-3", name: "Vikram Singh", email: "vikram.s@cinevenue.com", role: "Scanner", permissions: { editSchedules: false, concessions: false, scanTickets: true, financials: false } }
-    ];
-  });
+  const [staffList, setStaffList] = useState<VenueStaff[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
 
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState<"Manager" | "Cashier" | "Scanner">("Scanner");
   const [isAdding, setIsAdding] = useState(false);
 
-  const handleCreateStaff = (e: React.FormEvent) => {
+  const fetchStaff = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.get(`/theatres/${theatreId}/staff`);
+      const responseData = res.data;
+      if (responseData?.success && responseData?.data) {
+        const staff = responseData.data.staff || [];
+        setStaffList(staff);
+      } else {
+        setError(responseData?.message || "Failed to load staff roster from central database.");
+      }
+    } catch (err: any) {
+      setError(err?.message || "Network error loading staff roster.");
+    } finally {
+      setLoading(false);
+    }
+  }, [theatreId]);
+
+  useEffect(() => {
+    fetchStaff();
+  }, [fetchStaff]);
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newEmail.trim()) return;
 
-    // Build permissions based on role presets
-    const isMgr = newRole === "Manager";
-    const isCashier = newRole === "Cashier";
+    setActionLoading(true);
+    try {
+      const isMgr = newRole === "Manager";
+      const isCashier = newRole === "Cashier";
 
-    const added: VenueStaff = {
-      id: "st-" + Math.floor(100 + Math.random() * 900),
-      name: newName,
-      email: newEmail,
-      role: newRole,
-      permissions: {
+      const permissions = {
         editSchedules: isMgr,
         concessions: isMgr || isCashier,
         scanTickets: true,
         financials: isMgr
+      };
+
+      const res = await api.post(`/theatres/${theatreId}/staff`, {
+        name: newName.trim(),
+        email: newEmail.trim().toLowerCase(),
+        role: newRole,
+        permissions
+      });
+
+      if (res.data?.success || res.status === 201) {
+        await fetchStaff();
+        setNewName("");
+        setNewEmail("");
+        setIsAdding(false);
+      } else {
+        alert("Failed to appoint staff member: " + (res.data?.message || "Server error"));
       }
-    };
-
-    const updated = [...staffList, added];
-    setStaffList(updated);
-    localStorage.setItem(`cine_staff_${theatreId}`, JSON.stringify(updated));
-
-    setNewName("");
-    setNewEmail("");
-    setIsAdding(false);
+    } catch (err: any) {
+      alert("Error appointing staff: " + (err?.message || "Network error"));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const handleDeleteStaff = (id: string) => {
-    if (confirm("Revoke all partner credentials and remove staff?")) {
-      const updated = staffList.filter((st) => st.id !== id);
-      setStaffList(updated);
-      localStorage.setItem(`cine_staff_${theatreId}`, JSON.stringify(updated));
+  const handleDeleteStaff = async (id: string) => {
+    if (!window.confirm("Revoke all partner credentials and remove this staff member?")) {
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await api.delete(`/theatres/${theatreId}/staff/${id}`);
+      if (res.data?.success || res.status === 200) {
+        await fetchStaff();
+      } else {
+        alert("Failed to revoke staff credentials: " + (res.data?.message || "Server error"));
+      }
+    } catch (err: any) {
+      alert("Error revoking staff: " + (err?.message || "Network error"));
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -80,143 +121,189 @@ export default function Staff({ theatreId }: StaffProps) {
             Staff & Access Credentials
           </h2>
           <p className="text-xs text-text-secondary mt-0.5">
-            Assign partner credentials, select worker roles, and manage system access permissions
+            Centralized database staff accounts, worker roles, and role-based access permissions
           </p>
         </div>
-        {!isAdding && (
+        <div className="flex items-center gap-2">
           <button
-            onClick={() => setIsAdding(true)}
-            className="px-4 py-2.5 bg-gold hover:bg-gold-light text-black text-xs font-bold uppercase tracking-wider rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border-0 shadow-lg shadow-gold/10"
+            onClick={() => fetchStaff()}
+            disabled={loading}
+            className="p-2.5 bg-white/5 hover:bg-white/10 text-text-secondary hover:text-white rounded-xl transition-all cursor-pointer border-0"
+            title="Refresh from server"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Appoint Staff Member</span>
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-gold" : ""}`} />
           </button>
-        )}
+          {!isAdding && (
+            <button
+              onClick={() => setIsAdding(true)}
+              disabled={actionLoading}
+              className="px-4 py-2.5 bg-gold hover:bg-gold-light text-black text-xs font-bold uppercase tracking-wider rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border-0 shadow-lg shadow-gold/10 disabled:opacity-50"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Appoint Staff Member</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {error && (
+        <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3 text-red-400 text-xs">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span className="flex-1">{error}</span>
+          <button
+            onClick={() => fetchStaff()}
+            className="px-3 py-1 bg-red-500/20 hover:bg-red-500/30 text-white rounded-lg font-mono text-[10px]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {isAdding && (
         <form onSubmit={handleCreateStaff} className="bg-[#121215] border border-white/5 rounded-2xl p-6 space-y-4 max-w-xl text-xs">
           <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary border-b border-white/5 pb-2">
             Appoint New Crew Worker
           </h3>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label className="font-bold text-text-secondary uppercase tracking-wider text-[10px]">Worker Full Name</label>
+            <div className="space-y-1">
+              <label className="text-[10px] text-text-secondary uppercase tracking-wider font-bold">Full Legal Name</label>
               <input
                 type="text"
                 required
-                className="bg-white/[0.02] border border-white/10 hover:border-white/20 px-3.5 py-2 rounded-xl text-text-primary focus:border-gold focus:outline-none"
-                placeholder="Enter staff member name"
+                placeholder="e.g. Suresh Kumar"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
+                className="w-full bg-[#0A0A0B] border border-white/10 rounded-xl px-3 py-2 text-text-primary focus:border-gold outline-none"
               />
             </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="font-bold text-text-secondary uppercase tracking-wider text-[10px]">Operational Email</label>
+            <div className="space-y-1">
+              <label className="text-[10px] text-text-secondary uppercase tracking-wider font-bold">Corporate / Staff Email</label>
               <input
                 type="email"
                 required
-                className="bg-white/[0.02] border border-white/10 hover:border-white/20 px-3.5 py-2 rounded-xl text-text-primary focus:border-gold focus:outline-none"
-                placeholder="staff@theatre.com"
+                placeholder="suresh@cinevenue.com"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
+                className="w-full bg-[#0A0A0B] border border-white/10 rounded-xl px-3 py-2 text-text-primary focus:border-gold outline-none"
               />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="font-bold text-text-secondary uppercase tracking-wider text-[10px]">Security Role Preset</label>
-              <select
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value as any)}
-                className="bg-white/[0.02] border border-white/10 hover:border-white/20 px-3 py-2 rounded-xl text-text-primary focus:outline-none cursor-pointer"
-              >
-                <option value="Scanner" className="bg-[#0A0A0B]">Ticket Scanner / Usher</option>
-                <option value="Cashier" className="bg-[#0A0A0B]">Concession Counter Cashier</option>
-                <option value="Manager" className="bg-[#0A0A0B]">Venue Senior Manager</option>
-              </select>
             </div>
           </div>
 
-          <div className="flex gap-2 justify-end pt-2">
+          <div className="space-y-1">
+            <label className="text-[10px] text-text-secondary uppercase tracking-wider font-bold">Assigned Duty Role</label>
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as any)}
+              className="w-full bg-[#0A0A0B] border border-white/10 rounded-xl px-3 py-2 text-text-primary focus:border-gold outline-none cursor-pointer"
+            >
+              <option value="Manager">Operations Floor Manager (Schedules, Concessions, Entry Gate)</option>
+              <option value="Cashier">Box Office Cashier (POS Counter Sales, Concessions)</option>
+              <option value="Scanner">Gate Usher / Turnstile Scanner (Ticket QR Verification Only)</option>
+            </select>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-white/5">
             <button
               type="button"
               onClick={() => setIsAdding(false)}
-              className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-text-secondary rounded-xl font-bold uppercase tracking-wider transition-colors cursor-pointer border-0"
+              className="px-3.5 py-1.5 rounded-xl bg-white/5 text-text-secondary hover:text-white"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-gold hover:bg-gold-light text-black rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer border-0"
+              disabled={actionLoading}
+              className="px-4 py-1.5 rounded-xl bg-gold text-black font-bold uppercase tracking-wider disabled:opacity-50"
             >
-              Appoint & Activate Crew
+              {actionLoading ? "Provisioning..." : "Provision Credentials"}
             </button>
           </div>
         </form>
       )}
 
-      {/* Staff Roster Table */}
-      <div className="bg-[#121215] border border-white/5 rounded-2xl p-6 shadow-xl space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-text-primary border-b border-white/5 pb-3 flex items-center gap-2">
-          <Users className="w-4 h-4 text-gold" />
-          <span>Active Venue Crew & Security Roster ({staffList.length})</span>
-        </h3>
-
-        <div className="overflow-x-auto text-xs">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="text-text-secondary border-b border-white/5">
-                <th className="pb-3.5 font-bold uppercase tracking-wider text-[10px]">Crew ID</th>
-                <th className="pb-3.5 font-bold uppercase tracking-wider text-[10px]">Worker Details</th>
-                <th className="pb-3.5 font-bold uppercase tracking-wider text-[10px]">Designated Role</th>
-                <th className="pb-3.5 font-bold uppercase tracking-wider text-[10px]">Permissions</th>
-                <th className="pb-3.5 font-bold uppercase tracking-wider text-[10px] text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {staffList.map((st) => (
-                <tr key={st.id} className="hover:bg-white/[0.01] transition-colors">
-                  <td className="py-4 font-mono font-semibold text-text-muted">{st.id}</td>
-                  <td className="py-4">
-                    <div className="space-y-0.5">
-                      <span className="font-bold text-text-primary block">{st.name}</span>
-                      <span className="text-[10px] text-text-muted flex items-center gap-1 font-mono">
-                        <Mail className="w-3 h-3" /> {st.email}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="py-4">
-                    <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-gold bg-gold/10 border border-gold/20 px-2.5 py-1 rounded-full">
-                      <Shield className="w-3 h-3" />
-                      <span>{st.role}</span>
-                    </span>
-                  </td>
-                  <td className="py-4">
-                    <div className="flex gap-1.5 flex-wrap text-[9px] font-bold uppercase tracking-wider">
-                      {st.permissions.editSchedules && <span className="px-2 py-0.5 rounded bg-[#1C1A1E] text-text-secondary">Shows</span>}
-                      {st.permissions.concessions && <span className="px-2 py-0.5 rounded bg-[#1C1A1E] text-text-secondary">Snacks</span>}
-                      {st.permissions.scanTickets && <span className="px-2 py-0.5 rounded bg-[#1C1A1E] text-text-secondary">Scanner</span>}
-                      {st.permissions.financials && <span className="px-2 py-0.5 rounded bg-[#1C1A1E] text-text-secondary">Finances</span>}
-                    </div>
-                  </td>
-                  <td className="py-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteStaff(st.id)}
-                      className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 hover:text-black border border-red-500/10 text-red-400 cursor-pointer transition-colors"
-                      title="De-authorize staff member"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {loading ? (
+        <div className="py-20 flex flex-col items-center justify-center space-y-3">
+          <Loader2 className="w-8 h-8 text-gold animate-spin" />
+          <span className="text-xs font-mono text-text-secondary">Loading authoritative staff roster from database...</span>
         </div>
-      </div>
+      ) : staffList.length === 0 ? (
+        <div className="py-16 text-center border border-dashed border-white/10 rounded-2xl p-8 space-y-3">
+          <Users className="w-10 h-10 text-text-muted mx-auto" />
+          <h3 className="text-sm font-bold text-text-primary">No Staff Appointed Yet</h3>
+          <p className="text-xs text-text-secondary max-w-sm mx-auto">
+            Appoint managers, cashiers, and gate ushers to manage daily theatre operations.
+          </p>
+          <button
+            onClick={() => setIsAdding(true)}
+            className="px-4 py-2 bg-gold text-black rounded-xl text-xs font-bold uppercase tracking-wider"
+          >
+            Appoint First Staff Member
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {staffList.map((st) => (
+            <div
+              key={st.id}
+              className="bg-[#121215] border border-white/5 hover:border-gold/20 rounded-2xl p-6 space-y-4 shadow-xl transition-all relative group overflow-hidden"
+            >
+              <div className="flex justify-between items-start">
+                <div className="space-y-1">
+                  <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider block">ID: #{st.id}</span>
+                  <h3 className="text-base font-bold text-text-primary group-hover:text-gold transition-colors">{st.name}</h3>
+                  <span className="text-xs text-text-secondary flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-gold" />
+                    {st.email}
+                  </span>
+                </div>
+                <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold font-mono uppercase tracking-wider ${
+                  st.role === "Manager" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" :
+                  st.role === "Cashier" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" :
+                  "bg-blue-500/20 text-blue-400 border border-blue-500/30"
+                }`}>
+                  {st.role}
+                </span>
+              </div>
+
+              <div className="py-2.5 border-y border-white/5 space-y-2 text-xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary block">
+                  Authorized Subsystems
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-[10px]">
+                  <div className={`flex items-center gap-1.5 ${st.permissions.scanTickets ? "text-emerald-400" : "text-zinc-600 line-through"}`}>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Gate Scanner</span>
+                  </div>
+                  <div className={`flex items-center gap-1.5 ${st.permissions.concessions ? "text-emerald-400" : "text-zinc-600 line-through"}`}>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Concessions POS</span>
+                  </div>
+                  <div className={`flex items-center gap-1.5 ${st.permissions.editSchedules ? "text-emerald-400" : "text-zinc-600 line-through"}`}>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Show Scheduling</span>
+                  </div>
+                  <div className={`flex items-center gap-1.5 ${st.permissions.financials ? "text-emerald-400" : "text-zinc-600 line-through"}`}>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Settlements & DCR</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-between items-center pt-1">
+                <span className="text-[10px] text-text-muted font-mono">Status: ACTIVE</span>
+                <button
+                  onClick={() => handleDeleteStaff(st.id)}
+                  disabled={actionLoading}
+                  className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500 hover:text-black text-red-400 border border-red-500/10 cursor-pointer transition-all disabled:opacity-50"
+                  title="Revoke Credentials"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

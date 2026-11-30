@@ -584,6 +584,30 @@
   ],
   "engagementEvents": [
     {
+      "id": "eng_1794330803227_ex0et",
+      "sessionId": "test-sess-analytics-999",
+      "eventType": "PAGE_VIEW",
+      "entityType": "MOVIE",
+      "entityId": "mov-01",
+      "entityTitle": null,
+      "category": null,
+      "city": "Hyderabad",
+      "device": "Mobile Chrome",
+      "createdAt": "2026-11-10T17:13:23.227Z"
+    },
+    {
+      "id": "eng_1794060973084_0kfbf",
+      "sessionId": "test-sess-analytics-999",
+      "eventType": "PAGE_VIEW",
+      "entityType": "MOVIE",
+      "entityId": "mov-01",
+      "entityTitle": null,
+      "category": null,
+      "city": "Hyderabad",
+      "device": "Mobile Chrome",
+      "createdAt": "2026-11-07T14:16:13.084Z"
+    },
+    {
       "id": "eng_1793888816438_dldan",
       "sessionId": "test-sess-analytics-999",
       "eventType": "PAGE_VIEW",

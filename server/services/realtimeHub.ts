@@ -1,6 +1,8 @@
 import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { Response } from "express";
+import jwt from "jsonwebtoken";
+import { env } from "../config/env";
 import { logger } from "../shared/logger";
 
 export interface SyncEventPayload {
@@ -52,19 +54,34 @@ class RealtimeHub {
     this.wss.on("connection", (ws: WebSocket, request: http.IncomingMessage) => {
       const clientId = `ws_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       
-      // Parse query params for authentication / role hint
+      // Parse query params and securely verify JWT authentication token
       const urlObj = new URL(request.url || "", `http://${request.headers.host}`);
-      const roleParam = urlObj.searchParams.get("role") || "ANONYMOUS";
-      const emailParam = urlObj.searchParams.get("email") || "guest@cinevenue.com";
-      const passcode = urlObj.searchParams.get("passcode") || "";
-      const isAdmin = roleParam === "SUPER_ADMIN" || roleParam === "ADMIN" || passcode === "999999" || passcode === "123456";
+      const token = urlObj.searchParams.get("token") || "";
+      let isAdmin = false;
+      let role = "CUSTOMER";
+      let email = "guest@cinevenue.com";
+
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as any;
+          if (decoded && (decoded.role === "SUPER_ADMIN" || decoded.role === "ADMIN" || decoded.isAdmin)) {
+            isAdmin = true;
+            role = decoded.role || "ADMIN";
+          } else if (decoded && decoded.role) {
+            role = decoded.role;
+          }
+          if (decoded?.email) email = decoded.email;
+        } catch {
+          logger.warn(`[RealtimeHub] Invalid connection token received for client ${clientId}`);
+        }
+      }
 
       const clientRecord: ConnectedClient = {
         id: clientId,
         ws,
         isAdmin,
-        role: isAdmin ? (roleParam || "ADMIN") : "CUSTOMER",
-        email: emailParam,
+        role,
+        email,
         connectedAt: new Date()
       };
 

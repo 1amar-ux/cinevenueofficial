@@ -1,0 +1,708 @@
+{
+  "scr_2cnawyfp": {
+    "id": "scr_2cnawyfp",
+    "theatreId": "the_mjlzcfhl",
+    "name": "Screen 1",
+    "createdAt": "2026-11-28T16:39:50.535Z",
+    "screenNumber": 1,
+    "screenType": "2D",
+    "capacity": 150,
+    "status": "ACTIVE",
+    "updatedAt": "2026-11-28T16:39:50.535Z"
+  },
+  "scr_tc3xmsz4": {
+    "id": "scr_tc3xmsz4",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 1 - IMAX Laser 70mm",
+    "createdAt": "2026-11-28T16:39:53.687Z",
+    "screenNumber": 1,
+    "screenType": "IMAX",
+    "capacity": 8,
+    "status": "ACTIVE",
+    "updatedAt": "2026-11-28T16:40:03.385Z",
+    "soundSystem": "IMAX 12.0 Channel Sound",
+    "facilities": [
+      "IMAX Laser",
+      "12-Channel Audio",
+      "Push Back Seats"
+    ],
+    "seatingConfig": {
+      "screenId": "scr_tc3xmsz4",
+      "theatreId": "the_oyawvjw4",
+      "screenName": "Screen 1 - IMAX Laser 70mm",
+      "screenType": "IMAX",
+      "capacity": 8,
+      "aisles": [
+        4,
+        12
+      ],
+      "rows": [
+        {
+          "row": "A",
+          "category": "SILVER",
+          "price": 180,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "3",
+              "colIndex": 3,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "4",
+              "colIndex": 4,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": true
+            }
+          ]
+        },
+        {
+          "row": "B",
+          "category": "GOLD",
+          "price": 250,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "3",
+              "colIndex": 3,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "4",
+              "colIndex": 4,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "scr_gcwk19m9": {
+    "id": "scr_gcwk19m9",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 2 - Dolby Atmos 4K",
+    "createdAt": "2026-11-28T16:39:56.532Z",
+    "screenNumber": 2,
+    "screenType": "Luxe Recliner",
+    "soundSystem": "Dolby Atmos 7.1 Immersive",
+    "projection": "4K Laser RGB",
+    "capacity": 2,
+    "facilities": [
+      "Dolby Atmos",
+      "4K RGB Laser"
+    ],
+    "seatingConfig": {
+      "screenId": "scr_gcwk19m9",
+      "theatreId": "the_oyawvjw4",
+      "screenName": "Screen 2 - Dolby Atmos 4K",
+      "screenType": "Luxe Recliner",
+      "capacity": 2,
+      "aisles": [
+        2
+      ],
+      "rows": [
+        {
+          "row": "R1",
+          "category": "RECLINER",
+          "price": 450,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "RECLINER",
+              "price": 450,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "RECLINER",
+              "price": 450,
+              "isBlocked": false
+            }
+          ]
+        }
+      ]
+    },
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:05.898Z"
+  },
+  "scr_xtomzmof": {
+    "id": "scr_xtomzmof",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 3 - 4DX Dynamic",
+    "createdAt": "2026-11-28T16:39:57.042Z",
+    "screenNumber": 3,
+    "screenType": "4DX",
+    "soundSystem": "JBL Professional Surround",
+    "projection": "4K Laser RGB",
+    "capacity": 120,
+    "facilities": [
+      "4DX Motion Seats",
+      "Environmental Effects"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:39:57.042Z"
+  },
+  "scr_oyz9pepm": {
+    "id": "scr_oyz9pepm",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 4 - Luxe Recliner Lounge",
+    "createdAt": "2026-11-28T16:39:57.588Z",
+    "screenNumber": 4,
+    "screenType": "Luxe Recliner",
+    "soundSystem": "Meyer Sound Studio Precision",
+    "projection": "4K Laser RGB",
+    "capacity": 60,
+    "facilities": [
+      "Motorized Recliners",
+      "Food at Seat",
+      "Dolby Atmos"
+    ],
+    "seatingConfig": null,
+    "status": "MAINTENANCE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:19.989Z"
+  },
+  "scr_wsqig3tv": {
+    "id": "scr_wsqig3tv",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 5 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:00.015Z",
+    "screenNumber": 5,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 125,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:00.015Z"
+  },
+  "scr_hu2okgxa": {
+    "id": "scr_hu2okgxa",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 6 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:00.538Z",
+    "screenNumber": 6,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 130,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:00.538Z"
+  },
+  "scr_nuj36q4v": {
+    "id": "scr_nuj36q4v",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 7 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:01.051Z",
+    "screenNumber": 7,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 135,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:01.051Z"
+  },
+  "scr_jhbu0wwa": {
+    "id": "scr_jhbu0wwa",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 8 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:01.305Z",
+    "screenNumber": 8,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 140,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:01.305Z"
+  },
+  "scr_jiez2nq8": {
+    "id": "scr_jiez2nq8",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 9 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:01.547Z",
+    "screenNumber": 9,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 145,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:01.547Z"
+  },
+  "scr_htpc3g6p": {
+    "id": "scr_htpc3g6p",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 10 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:01.796Z",
+    "screenNumber": 10,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 150,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:01.796Z"
+  },
+  "scr_ovofw570": {
+    "id": "scr_ovofw570",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 11 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:02.022Z",
+    "screenNumber": 11,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 155,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:02.022Z"
+  },
+  "scr_404y1y14": {
+    "id": "scr_404y1y14",
+    "theatreId": "the_oyawvjw4",
+    "name": "Screen 12 - Standard Digital 2D",
+    "createdAt": "2026-11-28T16:40:02.285Z",
+    "screenNumber": 12,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 160,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-28T16:40:02.285Z"
+  },
+  "scr_mlrdskl5": {
+    "id": "scr_mlrdskl5",
+    "theatreId": "the_uaqtfrwa",
+    "name": "Screen 1",
+    "createdAt": "2026-11-30T13:18:10.576Z",
+    "screenNumber": 1,
+    "screenType": "2D",
+    "capacity": 150,
+    "status": "ACTIVE",
+    "updatedAt": "2026-11-30T13:18:10.576Z"
+  },
+  "scr_26r6wpem": {
+    "id": "scr_26r6wpem",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 1 - IMAX Laser 70mm",
+    "createdAt": "2026-11-30T13:18:12.771Z",
+    "screenNumber": 1,
+    "screenType": "IMAX",
+    "capacity": 8,
+    "status": "ACTIVE",
+    "updatedAt": "2026-11-30T13:18:19.396Z",
+    "soundSystem": "IMAX 12.0 Channel Sound",
+    "facilities": [
+      "IMAX Laser",
+      "12-Channel Audio",
+      "Push Back Seats"
+    ],
+    "seatingConfig": {
+      "screenId": "scr_26r6wpem",
+      "theatreId": "the_d5wqrd3c",
+      "screenName": "Screen 1 - IMAX Laser 70mm",
+      "screenType": "IMAX",
+      "capacity": 8,
+      "aisles": [
+        4,
+        12
+      ],
+      "rows": [
+        {
+          "row": "A",
+          "category": "SILVER",
+          "price": 180,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "3",
+              "colIndex": 3,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": false
+            },
+            {
+              "number": "4",
+              "colIndex": 4,
+              "category": "SILVER",
+              "price": 180,
+              "isBlocked": true
+            }
+          ]
+        },
+        {
+          "row": "B",
+          "category": "GOLD",
+          "price": 250,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "3",
+              "colIndex": 3,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            },
+            {
+              "number": "4",
+              "colIndex": 4,
+              "category": "GOLD",
+              "price": 250,
+              "isBlocked": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "scr_qb1x47cf": {
+    "id": "scr_qb1x47cf",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 2 - Dolby Atmos 4K",
+    "createdAt": "2026-11-30T13:18:14.585Z",
+    "screenNumber": 2,
+    "screenType": "Luxe Recliner",
+    "soundSystem": "Dolby Atmos 7.1 Immersive",
+    "projection": "4K Laser RGB",
+    "capacity": 2,
+    "facilities": [
+      "Dolby Atmos",
+      "4K RGB Laser"
+    ],
+    "seatingConfig": {
+      "screenId": "scr_qb1x47cf",
+      "theatreId": "the_d5wqrd3c",
+      "screenName": "Screen 2 - Dolby Atmos 4K",
+      "screenType": "Luxe Recliner",
+      "capacity": 2,
+      "aisles": [
+        2
+      ],
+      "rows": [
+        {
+          "row": "R1",
+          "category": "RECLINER",
+          "price": 450,
+          "seats": [
+            {
+              "number": "1",
+              "colIndex": 1,
+              "category": "RECLINER",
+              "price": 450,
+              "isBlocked": false
+            },
+            {
+              "number": "2",
+              "colIndex": 2,
+              "category": "RECLINER",
+              "price": 450,
+              "isBlocked": false
+            }
+          ]
+        }
+      ]
+    },
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:20.758Z"
+  },
+  "scr_r33rtuee": {
+    "id": "scr_r33rtuee",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 3 - 4DX Dynamic",
+    "createdAt": "2026-11-30T13:18:14.837Z",
+    "screenNumber": 3,
+    "screenType": "4DX",
+    "soundSystem": "JBL Professional Surround",
+    "projection": "4K Laser RGB",
+    "capacity": 120,
+    "facilities": [
+      "4DX Motion Seats",
+      "Environmental Effects"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:14.837Z"
+  },
+  "scr_a4v5z3hc": {
+    "id": "scr_a4v5z3hc",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 4 - Luxe Recliner Lounge",
+    "createdAt": "2026-11-30T13:18:15.060Z",
+    "screenNumber": 4,
+    "screenType": "Luxe Recliner",
+    "soundSystem": "Meyer Sound Studio Precision",
+    "projection": "4K Laser RGB",
+    "capacity": 60,
+    "facilities": [
+      "Motorized Recliners",
+      "Food at Seat",
+      "Dolby Atmos"
+    ],
+    "seatingConfig": null,
+    "status": "MAINTENANCE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:32.663Z"
+  },
+  "scr_d32yym4l": {
+    "id": "scr_d32yym4l",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 5 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:16.775Z",
+    "screenNumber": 5,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 125,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:16.775Z"
+  },
+  "scr_q9wolin3": {
+    "id": "scr_q9wolin3",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 6 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:17.226Z",
+    "screenNumber": 6,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 130,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:17.226Z"
+  },
+  "scr_w79nqkan": {
+    "id": "scr_w79nqkan",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 7 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:17.469Z",
+    "screenNumber": 7,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 135,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:17.469Z"
+  },
+  "scr_y1prlj2j": {
+    "id": "scr_y1prlj2j",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 8 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:17.724Z",
+    "screenNumber": 8,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 140,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:17.724Z"
+  },
+  "scr_ozd65qgl": {
+    "id": "scr_ozd65qgl",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 9 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:17.973Z",
+    "screenNumber": 9,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 145,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:17.973Z"
+  },
+  "scr_razc5iqb": {
+    "id": "scr_razc5iqb",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 10 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:18.217Z",
+    "screenNumber": 10,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 150,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:18.217Z"
+  },
+  "scr_02s3cqrl": {
+    "id": "scr_02s3cqrl",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 11 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:18.453Z",
+    "screenNumber": 11,
+    "screenType": "2D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 155,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:18.453Z"
+  },
+  "scr_2izpyyjw": {
+    "id": "scr_2izpyyjw",
+    "theatreId": "the_d5wqrd3c",
+    "name": "Screen 12 - Standard Digital 2D",
+    "createdAt": "2026-11-30T13:18:18.701Z",
+    "screenNumber": 12,
+    "screenType": "3D",
+    "soundSystem": "Dolby Atmos 7.1",
+    "projection": "4K Laser RGB",
+    "capacity": 160,
+    "facilities": [
+      "Digital Projection",
+      "Dolby 7.1"
+    ],
+    "seatingConfig": null,
+    "status": "ACTIVE",
+    "managerId": null,
+    "updatedAt": "2026-11-30T13:18:18.701Z"
+  }
+}

@@ -1,9 +1,9 @@
 {
   "globalSettings": {
-    "enabled": true,
+    "enabled": false,
     "defaultGstRate": 18,
     "defaultFeeApplication": "PER_TICKET",
-    "updatedAt": "2026-11-05T14:26:15.546Z",
+    "updatedAt": "2026-11-10T17:11:09.388Z",
     "updatedBy": "Super Admin"
   },
   "configs": [
@@ -234,7 +234,19 @@
       "description": "Luxury Recliner Suite",
       "createdAt": "2026-10-15T05:25:54.368Z",
       "updatedAt": "2026-10-15T05:25:54.368Z"
+    },
+    {
+      "id": "MFC-662784",
+      "ticketPrice": 650,
+      "baseCharge": 38,
+      "category": "LUXURY",
+      "gstRate": 18,
+      "feeApplication": "PER_TICKET",
+      "enabled": true,
+      "description": "Updated Test Luxury Tier",
+      "createdAt": "2026-11-10T17:11:02.784Z",
+      "updatedAt": "2026-11-10T17:11:06.828Z"
     }
   ],
-  "updatedAt": "2026-11-05T14:26:38.880Z"
+  "updatedAt": "2026-11-10T17:11:09.388Z"
 }

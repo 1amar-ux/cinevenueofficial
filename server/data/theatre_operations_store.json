@@ -152,6 +152,66 @@
       "ticketsSold": 84,
       "openedAt": "2026-10-18T07:11:24.446Z",
       "notes": "Float verified with ₹100 x 15, ₹50 x 20 notes."
+    },
+    {
+      "id": "sh_1",
+      "theatreId": "th_2",
+      "date": "2026-11-25",
+      "shift": "MORNING",
+      "timeWindow": "09:00 AM - 02:00 PM",
+      "staffName": "Suresh Babu",
+      "role": "CASHIER",
+      "counter": "Counter 1",
+      "screen": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": "sh_2",
+      "theatreId": "th_2",
+      "date": "2026-11-25",
+      "shift": "MORNING",
+      "timeWindow": "09:00 AM - 02:00 PM",
+      "staffName": "Rajesh Varma",
+      "role": "THEATRE_MANAGER",
+      "counter": null,
+      "screen": "Audi 1",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "sh_3",
+      "theatreId": "th_2",
+      "date": "2026-11-25",
+      "shift": "MATINEE",
+      "timeWindow": "01:30 PM - 06:30 PM",
+      "staffName": "Kavitha Reddy",
+      "role": "FLOOR_MANAGER",
+      "counter": null,
+      "screen": "Audi 1 & 2",
+      "status": "CONFIRMED"
+    },
+    {
+      "id": "sh_4",
+      "theatreId": "th_2",
+      "date": "2026-11-25",
+      "shift": "MATINEE",
+      "timeWindow": "01:30 PM - 06:30 PM",
+      "staffName": "Sunil Kumar",
+      "role": "TICKET_CHECKER",
+      "counter": null,
+      "screen": "Audi 1 Turnstile",
+      "status": "CONFIRMED"
+    },
+    {
+      "id": "sh_5",
+      "theatreId": "th_2",
+      "date": "2026-11-25",
+      "shift": "EVENING",
+      "timeWindow": "06:00 PM - 11:30 PM",
+      "staffName": "Mohammed Arif",
+      "role": "CASHIER",
+      "counter": "Counter 2",
+      "screen": null,
+      "status": "SCHEDULED"
     }
   ],
   "auditLogs": [
@@ -196,5 +256,983 @@
       }
     }
   ],
-  "supportTickets": []
+  "supportTickets": [],
+  "theatreStaff": [
+    {
+      "id": "st_2_01",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-401",
+      "name": "Rajesh Varma",
+      "email": "rajesh.mgr@theatre-2.com",
+      "mobile": "+91 98480 11223",
+      "role": "THEATRE_MANAGER",
+      "designation": "General Manager",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": "Audi 1",
+      "shift": "MORNING",
+      "permissions": {
+        "editSchedules": true,
+        "concessions": true,
+        "scanTickets": true,
+        "financials": true,
+        "manageStaff": true
+      },
+      "joinedDate": "2024-03-15",
+      "lastCheckIn": "2026-11-25T07:12:13.405Z"
+    },
+    {
+      "id": "st_2_02",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-402",
+      "name": "Kavitha Reddy",
+      "email": "kavitha.floor@theatre-2.com",
+      "mobile": "+91 98480 22334",
+      "role": "FLOOR_MANAGER",
+      "designation": "Floor Operations Manager",
+      "department": "Floor Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": "Audi 1 & 2",
+      "shift": "MATINEE",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": true,
+        "scanTickets": true,
+        "financials": false,
+        "manageStaff": false
+      },
+      "joinedDate": "2024-06-01",
+      "lastCheckIn": "2026-11-25T07:12:13.405Z"
+    },
+    {
+      "id": "st_2_03",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-403",
+      "name": "Suresh Babu",
+      "email": "suresh.pos@theatre-2.com",
+      "mobile": "+91 98480 33445",
+      "role": "CASHIER",
+      "designation": "Senior Box Office Cashier",
+      "department": "Box Office",
+      "status": "ACTIVE",
+      "assignedCounter": "Counter 1",
+      "assignedScreen": null,
+      "shift": "MORNING",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": true,
+        "scanTickets": false,
+        "financials": false,
+        "manageStaff": false
+      },
+      "joinedDate": "2024-08-10",
+      "lastCheckIn": "2026-11-25T07:12:13.405Z"
+    },
+    {
+      "id": "st_2_04",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-404",
+      "name": "Mohammed Arif",
+      "email": "arif.pos@theatre-2.com",
+      "mobile": "+91 98480 44556",
+      "role": "CASHIER",
+      "designation": "Box Office Cashier",
+      "department": "Box Office",
+      "status": "ACTIVE",
+      "assignedCounter": "Counter 2",
+      "assignedScreen": null,
+      "shift": "EVENING",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": false,
+        "financials": false,
+        "manageStaff": false
+      },
+      "joinedDate": "2024-09-15",
+      "lastCheckIn": null
+    },
+    {
+      "id": "st_2_05",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-405",
+      "name": "Sunil Kumar",
+      "email": "sunil.gate@theatre-2.com",
+      "mobile": "+91 98480 55667",
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Usher",
+      "department": "Guest Relations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": "Audi 1 Turnstile",
+      "shift": "MATINEE",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false,
+        "manageStaff": false
+      },
+      "joinedDate": "2024-10-01",
+      "lastCheckIn": "2026-11-25T07:12:13.405Z"
+    },
+    {
+      "id": "st_2_1795590733515",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-433",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795590733426@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": null,
+      "counter": "Box Office Counter 2"
+    },
+    {
+      "id": "st_2_1795591230583",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-937",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795591230574@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": "2026-11-25T07:20:30.604Z",
+      "counter": "Box Office Counter 2"
+    },
+    {
+      "id": "st_2_1795591458368",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-612",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795591458361@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": "2026-11-25T07:24:18.397Z",
+      "counter": "Box Office Counter 2"
+    },
+    {
+      "id": "st_2_1795591582009",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-188",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795591581997@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": "2026-11-25T07:26:22.030Z",
+      "counter": "Box Office Counter 2"
+    },
+    {
+      "id": "st_2_1795591653119",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-188",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795591653016@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": "2026-11-25T07:27:33.143Z",
+      "counter": "Box Office Counter 2"
+    },
+    {
+      "id": "st_2_1795591738119",
+      "theatreId": "th_2",
+      "employeeCode": "EMP-780",
+      "name": "Ramesh Narayanan",
+      "email": "ramesh.gate.1795591738083@cinevenue.com",
+      "mobile": null,
+      "role": "TICKET_CHECKER",
+      "designation": "Turnstile Gate Supervisor",
+      "department": "Operations",
+      "status": "ACTIVE",
+      "assignedCounter": null,
+      "assignedScreen": null,
+      "shift": "NIGHT",
+      "permissions": {
+        "editSchedules": false,
+        "concessions": false,
+        "scanTickets": true,
+        "financials": false
+      },
+      "joinedDate": "2026-11-25",
+      "lastCheckIn": "2026-11-25T07:28:58.143Z",
+      "counter": "Box Office Counter 2"
+    }
+  ],
+  "attendance": [
+    {
+      "id": "att_1795590733534",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795590733515",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:12:13.534Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795590733544",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795590733515",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:12:13.544Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591230604",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591230583",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:20:30.604Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591230614",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591230583",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_OUT",
+      "counter": null,
+      "timestamp": "2026-11-25T07:20:30.614Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591458397",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591458368",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:24:18.397Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591458410",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591458368",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_OUT",
+      "counter": null,
+      "timestamp": "2026-11-25T07:24:18.410Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591582030",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591582009",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:26:22.030Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591582044",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591582009",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_OUT",
+      "counter": null,
+      "timestamp": "2026-11-25T07:26:22.044Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591653143",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591653119",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:27:33.143Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591653151",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591653119",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_OUT",
+      "counter": null,
+      "timestamp": "2026-11-25T07:27:33.151Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591738143",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591738119",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_IN",
+      "counter": null,
+      "timestamp": "2026-11-25T07:28:58.143Z",
+      "notes": null
+    },
+    {
+      "id": "att_1795591738154",
+      "theatreId": "th_2",
+      "staffId": "st_2_1795591738119",
+      "staffName": "Ramesh Narayanan",
+      "role": "TICKET_CHECKER",
+      "type": "CHECK_OUT",
+      "counter": null,
+      "timestamp": "2026-11-25T07:28:58.154Z",
+      "notes": null
+    }
+  ],
+  "leaves": [],
+  "incidents": [
+    {
+      "id": "inc_2_1795591742484",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "Audi 1 (IMAX Laser 4K)",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:29:02.484Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:29:02.517Z"
+    },
+    {
+      "id": "inc_2_1795591658007",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "Audi 1 (IMAX Laser 4K)",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:27:38.007Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:27:38.023Z"
+    },
+    {
+      "id": "inc_2_1795591586838",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "Audi 1 (IMAX Laser 4K)",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:26:26.838Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:26:26.874Z"
+    },
+    {
+      "id": "inc_2_1795591464818",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "Audi 1 (IMAX Laser 4K)",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:24:24.818Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:24:24.834Z"
+    },
+    {
+      "id": "inc_2_1795591237518",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "Audi 1 (IMAX Laser 4K)",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:20:37.518Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:20:37.539Z"
+    },
+    {
+      "id": "inc_2_1795590736039",
+      "theatreId": "th_2",
+      "title": "Projector Lamp B Spectral Drift",
+      "category": "Projector",
+      "priority": "CRITICAL",
+      "severity": "MAJOR",
+      "description": "Automatic optical telemetry flagged red laser diode channel 3 power drop.",
+      "status": "RESOLVED",
+      "affectedScreen": "General Auditorium",
+      "affectedShowId": null,
+      "photoUrl": null,
+      "reportedBy": "Floor Manager",
+      "assignedTechnician": "Sridhar (Barco Certified Tech)",
+      "createdAt": "2026-11-25T07:12:16.039Z",
+      "resolutionNotes": "Optical diode module 3 re-seated and recalibrated. Power nominal.",
+      "updatedAt": "2026-11-25T07:12:16.054Z"
+    }
+  ],
+  "concessionItems": [
+    {
+      "id": "fd_2_01",
+      "theatreId": "th_2",
+      "name": "Classic Butter Popcorn (Large)",
+      "category": "Popcorn",
+      "price": 280,
+      "costPrice": 45,
+      "stockQuantity": 108,
+      "reorderThreshold": 25,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_02",
+      "theatreId": "th_2",
+      "name": "Golden Cheese Nachos & Salsa",
+      "category": "Snacks",
+      "price": 240,
+      "costPrice": 55,
+      "stockQuantity": 80,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1513456852971-30c0b8199d4d?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_03",
+      "theatreId": "th_2",
+      "name": "Chilled Pepsi Fountain (750ml)",
+      "category": "Beverages",
+      "price": 180,
+      "costPrice": 20,
+      "stockQuantity": 200,
+      "reorderThreshold": 40,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_04",
+      "theatreId": "th_2",
+      "name": "Couple Movie Combo (2 Popcorn + 2 Coke)",
+      "category": "Combos",
+      "price": 650,
+      "costPrice": 110,
+      "stockQuantity": 60,
+      "reorderThreshold": 10,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1601556129515-d4193057e491?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_05",
+      "theatreId": "th_2",
+      "name": "Gourmet Caramel Popcorn",
+      "category": "Popcorn",
+      "price": 310,
+      "costPrice": 60,
+      "stockQuantity": 8,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1585647347483-22b66260dfff?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795590736542",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795591237952",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795591467435",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795591587608",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795591658530",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    },
+    {
+      "id": "fd_2_1795591742920",
+      "theatreId": "th_2",
+      "name": "Gourmet Peri-Peri Fries",
+      "category": "Snacks",
+      "price": 210,
+      "costPrice": 45,
+      "stockQuantity": 75,
+      "reorderThreshold": 15,
+      "isAvailable": true,
+      "imageUrl": "https://images.unsplash.com/photo-1578849278619-e73505e9610f?w=400&auto=format&fit=crop&q=60"
+    }
+  ],
+  "concessionOrders": [
+    {
+      "id": "fdo_2_1795590736552",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-1226",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:12:16.552Z"
+    },
+    {
+      "id": "fdo_2_1795591237960",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-8059",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:20:37.960Z"
+    },
+    {
+      "id": "fdo_2_1795591467521",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-2047",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:24:27.521Z"
+    },
+    {
+      "id": "fdo_2_1795591587675",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-3698",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:26:27.675Z"
+    },
+    {
+      "id": "fdo_2_1795591658553",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-7720",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:27:38.553Z"
+    },
+    {
+      "id": "fdo_2_1795591742949",
+      "theatreId": "th_2",
+      "orderNumber": "ORD-FNB-5896",
+      "counter": "Counter 1",
+      "cashier": "Box Office Cashier",
+      "items": [
+        {
+          "itemId": "fd_2_01",
+          "name": "Classic Butter Popcorn (Large)",
+          "quantity": 2,
+          "price": 280,
+          "lineTotal": 560
+        }
+      ],
+      "totalAmount": 560,
+      "paymentMethod": "UPI",
+      "timestamp": "2026-11-25T07:29:02.949Z"
+    }
+  ],
+  "stockMovements": [],
+  "staffActivity": [
+    {
+      "id": "act_1795590733515",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:12:13.515Z"
+    },
+    {
+      "id": "act_1795590733526",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:12:13.526Z"
+    },
+    {
+      "id": "act_1795591230583",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:20:30.583Z"
+    },
+    {
+      "id": "act_1795591230594",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:20:30.594Z"
+    },
+    {
+      "id": "act_1795591458368",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:24:18.368Z"
+    },
+    {
+      "id": "act_1795591458385",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:24:18.385Z"
+    },
+    {
+      "id": "act_1795591582009",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:26:22.009Z"
+    },
+    {
+      "id": "act_1795591582021",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:26:22.021Z"
+    },
+    {
+      "id": "act_1795591653119",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:27:33.119Z"
+    },
+    {
+      "id": "act_1795591653132",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:27:33.132Z"
+    },
+    {
+      "id": "act_1795591738119",
+      "theatreId": "th_2",
+      "staffName": "Theatre Admin",
+      "action": "Appointed staff member 'Ramesh Narayanan' as Turnstile Gate Supervisor",
+      "timestamp": "2026-11-25T07:28:58.119Z"
+    },
+    {
+      "id": "act_1795591738132",
+      "theatreId": "th_2",
+      "staffName": "Manager",
+      "action": "Updated profile & assignments for 'Ramesh Narayanan'",
+      "timestamp": "2026-11-25T07:28:58.132Z"
+    },
+    {
+      "id": "act_1795614198154_597",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-25T13:43:18.154Z"
+    },
+    {
+      "id": "act_1795638603767_963",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-25T20:30:03.767Z"
+    },
+    {
+      "id": "act_1795779372587_264",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T11:36:12.587Z"
+    },
+    {
+      "id": "act_1795780508290_470",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T11:55:08.290Z"
+    },
+    {
+      "id": "act_1795780823775_600",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T12:00:23.775Z"
+    },
+    {
+      "id": "act_1795787898876_918",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T13:58:18.876Z"
+    },
+    {
+      "id": "act_1795788934585_516",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T14:15:34.585Z"
+    },
+    {
+      "id": "act_1795789283754_881",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T14:21:23.754Z"
+    },
+    {
+      "id": "act_1795790054431_660",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T14:34:14.431Z"
+    },
+    {
+      "id": "act_1795790317596_745",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T14:38:37.596Z"
+    },
+    {
+      "id": "act_1795792556957_780",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T15:15:56.957Z"
+    },
+    {
+      "id": "act_1795794389865_745",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T15:46:29.865Z"
+    },
+    {
+      "id": "act_1795795369084_727",
+      "theatreId": "th_2",
+      "staffName": "Ramesh Sharma",
+      "action": "ATTENDANCE_CLOCK_IN",
+      "details": "Clocked in at Box Office Counter 1",
+      "counter": null,
+      "screen": null,
+      "timestamp": "2026-11-27T16:02:49.084Z"
+    }
+  ]
 }

@@ -1,10 +1,25 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { prisma } from "../../config/database";
-import { NotFoundError } from "../../shared/errors";
+import { NotFoundError, ForbiddenError } from "../../shared/errors";
 import { authenticate } from "../../middleware/auth";
 import { authorize } from "../../middleware/authorize";
+import { ScreenMetadataStore } from "../theatres/screenMetadata.store";
 
 const router = Router();
+
+function assertTheatreAccess(user: any, targetTheatreId?: string | null) {
+  if (!user || user.role === "SUPER_ADMIN" || user.role === "ADMIN" || !targetTheatreId) return;
+  const normalize = (v: any) => String(v || "").toLowerCase().trim().replace(/^th_/, "");
+  const target = normalize(targetTheatreId);
+  const userTheatres = [
+    ...(user.theatreId ? [normalize(user.theatreId)] : []),
+    ...(Array.isArray(user.theatreIds) ? user.theatreIds.map(normalize) : []),
+    ...(user.partnerId ? [normalize(user.partnerId)] : [])
+  ];
+  if (userTheatres.length > 0 && !userTheatres.includes(target)) {
+    throw new ForbiddenError(`Access denied. You are not authorized to manage shows for venue '${targetTheatreId}'.`);
+  }
+}
 
 // Helper to resolve Asia/Kolkata date boundaries
 function parseKolkataDateRange(dateStr?: string) {
@@ -228,7 +243,18 @@ router.get("/theatres-and-showtimes", async (req: Request, res: Response, next: 
       include: {
         movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
         theatre: { select: { id: true, name: true, city: true, address: true } },
-        screen: { select: { id: true, name: true, capacity: true } }
+        screen: {
+          select: {
+            id: true,
+            name: true,
+            screenNumber: true,
+            screenType: true,
+            soundSystem: true,
+            projection: true,
+            capacity: true,
+            facilities: true
+          }
+        }
       },
       orderBy: { startTime: "asc" }
     });
@@ -243,7 +269,8 @@ router.get("/theatres-and-showtimes", async (req: Request, res: Response, next: 
           theatreName: s.theatre.name,
           cityId: s.theatre.city,
           city: s.theatre.city,
-          shows: []
+          shows: [],
+          screens: []
         });
       }
 
@@ -255,17 +282,44 @@ router.get("/theatres-and-showtimes", async (req: Request, res: Response, next: 
         hour12: true
       });
 
-      theatreMap.get(tId).shows.push({
+      const showItem = {
         showId: s.id,
         screenId: s.screenId,
         screenName: s.screen?.name,
+        screenNumber: s.screen?.screenNumber,
+        screenType: s.screen?.screenType || s.format || "Dolby Atmos",
+        soundSystem: s.screen?.soundSystem || "Dolby Atmos 7.1",
+        projection: s.screen?.projection || "4K Laser",
+        format: s.format,
+        language: s.language,
         showStartAt: s.startTime.toISOString(),
         showEndAt: s.endTime.toISOString(),
         showStatus: s.status,
         timeSlot,
         bookingEligible: true,
         bookingBlockedReason: "NONE"
-      });
+      };
+
+      const tObj = theatreMap.get(tId);
+      tObj.shows.push(showItem);
+
+      // Group showtimes by screen
+      let scrGroup = tObj.screens.find((sc: any) => sc.screenId === s.screenId);
+      if (!scrGroup) {
+        scrGroup = {
+          screenId: s.screenId,
+          screenName: s.screen?.name || "Main Screen",
+          screenNumber: s.screen?.screenNumber,
+          screenType: s.screen?.screenType || "Dolby Atmos",
+          soundSystem: s.screen?.soundSystem || "Dolby Atmos 7.1",
+          projection: s.screen?.projection || "4K Laser RGB",
+          capacity: s.screen?.capacity,
+          facilities: s.screen?.facilities,
+          shows: []
+        };
+        tObj.screens.push(scrGroup);
+      }
+      scrGroup.shows.push(showItem);
     }
 
     const theatres = Array.from(theatreMap.values()).sort((a, b) =>
@@ -291,37 +345,72 @@ router.get("/:id/seats", async (req: Request, res: Response, next: NextFunction)
   try {
     const { id } = req.params;
 
-    const show = await prisma.show.findUnique({
-      where: { id },
-      include: {
-        movie: true,
-        theatre: true,
-        screen: true,
-        showSeats: {
-          include: { seat: true }
-        }
-      }
+    let show = await prisma.show.findUnique({
+      where: { id }
     });
 
     if (!show) {
       throw new NotFoundError("Show", id);
     }
 
+    const theatre = await prisma.theatre.findUnique({ where: { id: show.theatreId } }).catch(() => null);
+    let screen = show.screenId ? await prisma.screen.findUnique({ where: { id: show.screenId } }).catch(() => null) : null;
+    if (screen) screen = ScreenMetadataStore.merge(screen);
+    const movie = await prisma.movie.findUnique({ where: { id: show.movieId } }).catch(() => null);
+
+    let showSeats = await prisma.showSeat.findMany({
+      where: { showId: show.id }
+    });
+
+    // Auto-populate showSeats if not yet generated for this show
+    if (showSeats.length === 0 && show.screenId) {
+      let physicalSeats = await prisma.seat.findMany({
+        where: { screenId: show.screenId }
+      });
+
+      if (physicalSeats.length === 0) {
+        // Calibrate layout & persist physical seats
+        await theatreLayoutService.getScreenSeatLayout(show.theatreId, show.screenId).catch(() => null);
+        physicalSeats = await prisma.seat.findMany({ where: { screenId: show.screenId } });
+      }
+
+      if (physicalSeats.length > 0) {
+        const toCreate = physicalSeats.map(st => ({
+          showId: show!.id,
+          seatId: st.id,
+          price: Number(st.price) || 200,
+          status: st.status === "BLOCKED" ? "BLOCKED" : "AVAILABLE"
+        }));
+        try {
+          await prisma.showSeat.createMany({ data: toCreate });
+        } catch {
+          for (const s of toCreate) {
+            await prisma.showSeat.create({ data: s }).catch(() => null);
+          }
+        }
+        showSeats = await prisma.showSeat.findMany({ where: { showId: show.id } });
+      }
+    }
+
+    const physicalSeats = show.screenId ? await prisma.seat.findMany({ where: { screenId: show.screenId } }) : [];
+    const seatMap = new Map<string, any>(physicalSeats.map(s => [s.id, s]));
+
     const now = new Date();
     // Format seats and auto-release expired locks
-    const seats = show.showSeats.map((ss) => {
+    const seats = showSeats.map((ss) => {
       let isAvailable = ss.status === "AVAILABLE";
-      if (ss.status === "LOCKED" && ss.lockedUntil && ss.lockedUntil < now) {
+      if (ss.status === "LOCKED" && ss.lockedUntil && new Date(ss.lockedUntil) < now) {
         isAvailable = true; // Lock expired
       }
 
+      const st = seatMap.get(ss.seatId);
       return {
         showSeatId: ss.id,
         seatId: ss.seatId,
-        row: ss.seat.row,
-        number: ss.seat.number,
-        category: ss.seat.category,
-        price: Number(ss.price),
+        row: st?.row || "A",
+        number: st?.number || "1",
+        category: st?.category || "REGULAR",
+        price: Number(ss.price || st?.price || 200),
         status: isAvailable ? "AVAILABLE" : ss.status,
         lockedUntil: ss.lockedUntil
       };
@@ -332,13 +421,26 @@ router.get("/:id/seats", async (req: Request, res: Response, next: NextFunction)
       data: {
         show: {
           id: show.id,
-          movieTitle: show.movie?.title,
-          theatreName: show.theatre.name,
-          screenName: show.screen.name,
+          movieTitle: movie?.title || "Movie",
+          theatreId: show.theatreId,
+          theatreName: theatre?.name || "Theatre",
+          screenId: show.screenId,
+          screenName: screen?.name || "Screen 1",
+          screenType: screen?.screenType || "Dolby Atmos",
+          soundSystem: screen?.soundSystem || "Dolby Atmos 7.1",
+          projection: screen?.projection || "4K Laser RGB",
           startTime: show.startTime,
           language: show.language,
           format: show.format
         },
+        screen: screen ? {
+          id: screen.id,
+          name: screen.name,
+          screenNumber: screen.screenNumber,
+          screenType: screen.screenType,
+          capacity: screen.capacity,
+          seatingConfig: screen.seatingConfig
+        } : null,
         seats
       }
     });
@@ -348,9 +450,9 @@ router.get("/:id/seats", async (req: Request, res: Response, next: NextFunction)
 });
 
 // 3. Admin: Create Show
-router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), async (req: Request, res: Response, next: NextFunction) => {
+router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { theatreId, screenId, movieId, startTime, endTime, language, format, movieTitle, theatreName, timeSlot, date } = req.body;
+    const { theatreId, screenId, movieId, startTime, endTime, language, format, movieTitle, theatreName, timeSlot, date, ticketPrices, price } = req.body;
 
     let finalTheatreId = theatreId;
     let finalScreenId = screenId;
@@ -375,6 +477,9 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
       if (firstTheatre) finalTheatreId = firstTheatre.id;
     }
 
+    // Server-side Multi-Theatre Authorization Verification
+    assertTheatreAccess(req.user, finalTheatreId);
+
     if (!finalScreenId && finalTheatreId) {
       const scr = await prisma.screen.findFirst({
         where: { theatreId: finalTheatreId }
@@ -393,6 +498,50 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
       }
     }
 
+    // Screen-level permission enforcement for SCREEN_MANAGER
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const assignedScreens: string[] = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : ((req.user as any).screenId ? [(req.user as any).screenId] : []);
+      if (assignedScreens.length > 0 && !assignedScreens.includes(String(finalScreenId))) {
+        return res.status(403).json({
+          success: false,
+          message: `Access denied. You are only authorized to schedule shows for assigned screens: [${assignedScreens.join(", ")}]`
+        });
+      }
+    }
+
+    // Validate Screen existence & operational status
+    const targetScreen = await prisma.screen.findUnique({
+      where: { id: finalScreenId }
+    });
+
+    if (!targetScreen) {
+      return res.status(404).json({
+        success: false,
+        message: `Screen with ID '${finalScreenId}' not found`
+      });
+    }
+
+    const screenMeta = ScreenMetadataStore.get(targetScreen.id);
+    const screenStatus = screenMeta?.status || targetScreen.status;
+
+    if (screenStatus === "MAINTENANCE") {
+      return res.status(400).json({
+        success: false,
+        code: "SCREEN_MAINTENANCE",
+        message: `Cannot schedule show: Screen '${targetScreen.name}' is currently under maintenance.`
+      });
+    }
+
+    if (screenStatus === "INACTIVE") {
+      return res.status(400).json({
+        success: false,
+        code: "SCREEN_INACTIVE",
+        message: `Cannot schedule show: Screen '${targetScreen.name}' is inactive.`
+      });
+    }
+
     // Parse start and end times
     let startDt = new Date();
     const rawTime = String(startTime || timeSlot || "7:30 PM").trim();
@@ -409,7 +558,51 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
       startDt = new Date(rawTime);
     }
 
-    const endDt = endTime ? new Date(endTime) : new Date(startDt.getTime() + 2.5 * 60 * 60 * 1000);
+    let endDt: Date;
+    if (endTime) {
+      endDt = new Date(endTime);
+    } else {
+      let durationMinutes = 150;
+      if (finalMovieId) {
+        const mvObj = await prisma.movie.findUnique({ where: { id: finalMovieId } });
+        if (mvObj?.duration && Number(mvObj.duration) > 0) {
+          durationMinutes = Number(mvObj.duration) + 30; // duration + 30 min buffer
+        }
+      }
+      endDt = new Date(startDt.getTime() + durationMinutes * 60 * 1000);
+    }
+
+    // Validate screen schedule overlap conflicts (strictly on the SAME screen)
+    const conflictingShow = await prisma.show.findFirst({
+      where: {
+        screenId: finalScreenId,
+        status: "ACTIVE",
+        startTime: { lt: endDt },
+        endTime: { gt: startDt }
+      },
+      include: {
+        movie: { select: { title: true } },
+        screen: { select: { name: true } }
+      }
+    });
+
+    if (conflictingShow) {
+      const clashTitle = conflictingShow.movie?.title || "Another scheduled film";
+      const startFmt = new Date(conflictingShow.startTime).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+      const endFmt = new Date(conflictingShow.endTime).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+      return res.status(409).json({
+        success: false,
+        code: "SCREEN_SCHEDULE_CONFLICT",
+        message: `Screen schedule conflict: '${clashTitle}' is already scheduled on ${conflictingShow.screen?.name || "this screen"} from ${startFmt} to ${endFmt}.`,
+        conflictingShow: {
+          id: conflictingShow.id,
+          title: clashTitle,
+          screenName: conflictingShow.screen?.name,
+          startTime: conflictingShow.startTime,
+          endTime: conflictingShow.endTime
+        }
+      });
+    }
 
     const show = await prisma.show.create({
       data: {
@@ -419,15 +612,55 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
         startTime: startDt,
         endTime: endDt,
         language: language || "English",
-        format: format || "2D",
+        format: format || targetScreen.screenType || "2D",
         status: "ACTIVE"
+      }
+    });
+
+    // Populate show seats from screen physical seats
+    const physicalSeats = await prisma.seat.findMany({
+      where: { screenId: finalScreenId }
+    });
+
+    if (physicalSeats.length > 0) {
+      const categoryPriceMap = ticketPrices || (req.body as any).pricing || {};
+      const basePrice = Number(price) || 200;
+
+      const showSeatsData = physicalSeats.map((st) => {
+        let seatPrice = Number(st.price) || basePrice;
+        if (categoryPriceMap[st.category]) {
+          seatPrice = Number(categoryPriceMap[st.category]);
+        }
+        return {
+          showId: show.id,
+          seatId: st.id,
+          price: seatPrice,
+          status: st.status === "BLOCKED" ? "BLOCKED" : "AVAILABLE"
+        };
+      });
+
+      try {
+        await prisma.showSeat.createMany({ data: showSeatsData });
+      } catch (err) {
+        for (const ssd of showSeatsData) {
+          await prisma.showSeat.create({ data: ssd }).catch(() => null);
+        }
+      }
+    }
+
+    const showWithDetails = await prisma.show.findUnique({
+      where: { id: show.id },
+      include: {
+        screen: { select: { id: true, name: true, screenNumber: true, screenType: true, status: true } },
+        movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
+        theatre: { select: { id: true, name: true, city: true } }
       }
     });
 
     return res.status(201).json({
       success: true,
       message: "Show created successfully",
-      data: { show }
+      data: { show: showWithDetails || show }
     });
   } catch (error) {
     next(error);
@@ -435,7 +668,7 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
 });
 
 // 4. Admin: Update Show / Toggle Status
-router.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), async (req: Request, res: Response, next: NextFunction) => {
+router.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     let targetId = id;
@@ -448,6 +681,13 @@ router.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMI
       });
       if (existing) targetId = existing.id;
     }
+
+    if (!existing) {
+      throw new NotFoundError("Show", id);
+    }
+
+    // Server-side Multi-Theatre Authorization Verification
+    assertTheatreAccess(req.user, existing.theatreId);
 
     const updateData: any = {};
     if (req.body.status) updateData.status = req.body.status;
@@ -505,6 +745,45 @@ router.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMI
       }
     }
 
+    // Check for overlap conflicts if time or screen is being updated
+    const effectiveScreenId = req.body.screenId || existing.screenId;
+    const effectiveStartDt = updateData.startTime ? new Date(updateData.startTime) : existing.startTime;
+    const effectiveEndDt = updateData.endTime ? new Date(updateData.endTime) : existing.endTime;
+
+    if (updateData.status !== "CANCELLED" && existing.status === "ACTIVE") {
+      const conflictingShow = await prisma.show.findFirst({
+        where: {
+          id: { not: targetId },
+          screenId: effectiveScreenId,
+          status: "ACTIVE",
+          startTime: { lt: effectiveEndDt },
+          endTime: { gt: effectiveStartDt }
+        },
+        include: {
+          movie: { select: { title: true } },
+          screen: { select: { name: true } }
+        }
+      });
+
+      if (conflictingShow) {
+        const clashTitle = conflictingShow.movie?.title || "Another scheduled film";
+        const startFmt = new Date(conflictingShow.startTime).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+        const endFmt = new Date(conflictingShow.endTime).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+        return res.status(409).json({
+          success: false,
+          code: "SCREEN_SCHEDULE_CONFLICT",
+          message: `Screen schedule conflict: '${clashTitle}' is already scheduled on ${conflictingShow.screen?.name || "this screen"} from ${startFmt} to ${endFmt}.`,
+          conflictingShow: {
+            id: conflictingShow.id,
+            title: clashTitle,
+            screenName: conflictingShow.screen?.name,
+            startTime: conflictingShow.startTime,
+            endTime: conflictingShow.endTime
+          }
+        });
+      }
+    }
+
     const show = await prisma.show.update({
       where: { id: targetId },
       data: updateData
@@ -534,6 +813,13 @@ router.delete("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_A
       });
       if (existing) targetId = existing.id;
     }
+
+    if (!existing) {
+      throw new NotFoundError("Show", id);
+    }
+
+    // Server-side Multi-Theatre Authorization Verification
+    assertTheatreAccess(req.user, existing.theatreId);
 
     await prisma.show.update({
       where: { id: targetId },
