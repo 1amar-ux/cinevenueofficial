@@ -259,7 +259,7 @@ export default function NowShowing({
                 if (isMovieActive) onBookMovie(movie.title);
               }}
               disabled={!isMovieActive}
-              className="w-full py-2 rounded-xl bg-gold text-black font-bold text-[11px] uppercase tracking-wider shadow-lg shadow-gold/20 flex items-center justify-center gap-1.5 transform translate-y-2 group-hover:translate-y-0 transition-transform duration-200 cursor-pointer"
+              className="w-full py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] border border-[#C9A227] text-black dark:bg-gold dark:hover:bg-gold-light dark:border-gold dark:text-black font-bold text-[11px] uppercase tracking-wider shadow-lg shadow-[#D4AF37]/25 dark:shadow-gold/20 flex items-center justify-center gap-1.5 transform translate-y-2 group-hover:translate-y-0 transition-transform duration-200 cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>Book Tickets</span>
@@ -301,7 +301,7 @@ export default function NowShowing({
                 e.stopPropagation();
                 if (isMovieActive) onBookMovie(movie.title);
               }}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-gold hover:bg-gold-light text-black text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs"
+              className="flex-1 py-1.5 px-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] border border-[#C9A227] text-black dark:bg-gold dark:hover:bg-gold-light dark:border-gold dark:text-black text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs shadow-[#D4AF37]/25"
             >
               <span>Book</span>
             </button>
@@ -346,7 +346,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("ALL")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border-0 ${
-                activeCategory === "ALL" ? "bg-gold text-black shadow-md" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
+                activeCategory === "ALL" ? "bg-[#D4AF37] text-black shadow-md shadow-[#D4AF37]/25 dark:bg-gold dark:text-black" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
               }`}
             >
               All Films
@@ -354,7 +354,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("NOW_SHOWING")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border-0 ${
-                activeCategory === "NOW_SHOWING" ? "bg-gold text-black shadow-md" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
+                activeCategory === "NOW_SHOWING" ? "bg-[#D4AF37] text-black shadow-md shadow-[#D4AF37]/25 dark:bg-gold dark:text-black" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
               }`}
             >
               In Theatres
@@ -362,7 +362,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("COMING_SOON")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border-0 ${
-                activeCategory === "COMING_SOON" ? "bg-gold text-black shadow-md" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
+                activeCategory === "COMING_SOON" ? "bg-[#D4AF37] text-black shadow-md shadow-[#D4AF37]/25 dark:bg-gold dark:text-black" : "text-gray-600 dark:text-text-muted hover:text-gray-950 dark:hover:text-white bg-transparent"
               }`}
             >
               Coming Soon
@@ -392,7 +392,7 @@ export default function NowShowing({
               onClick={() => setActiveTab(lang)}
               className={`px-3.5 py-1 text-xs font-semibold tracking-wide rounded-full transition-all cursor-pointer border shrink-0 ${
                 activeTab === lang
-                  ? "bg-gray-950 text-white border-gray-950 dark:bg-white dark:text-black dark:border-white shadow-md font-bold"
+                  ? "bg-[#D4AF37] hover:bg-[#E5C158] text-black border-[#C9A227] dark:bg-white dark:hover:bg-white dark:text-black dark:border-white shadow-xs shadow-[#D4AF37]/30 font-bold"
                   : "bg-gray-100 text-gray-700 border-gray-200 hover:border-gray-300 hover:text-gray-950 dark:bg-white/[0.04] dark:text-white/70 dark:border-white/10 dark:hover:border-white/30 dark:hover:text-white"
               }`}
             >

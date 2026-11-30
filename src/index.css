@@ -678,8 +678,8 @@ html[data-theme="light"] :is(h1, h2, h3, h4, h5, h6):not(.keep-white):not(button
 }
 
 /* Primary Text in Light Mode becomes Deep Navy #24344B */
-html[data-theme="light"] :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(button:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) *):not(a:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) *),
-.light :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(button:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) *):not(a:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) *) {
+html[data-theme="light"] :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep)):not(:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) *),
+.light :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep)):not(:is(.bg-slate-950, .bg-gray-950, .bg-black, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) *) {
   color: #24344B !important;
 }
 
@@ -987,13 +987,13 @@ html[data-theme="light"] :is(button, a):is(.bg-gold, .bg-amber-400, .bg-yellow-4
 }
 
 /* Dark CTA Buttons in Light Mode Resolve to Deep Navy with Pure White Text */
-html[data-theme="light"] :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]),
-.light :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) {
+html[data-theme="light"] :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep),
+.light :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) {
   background-color: #1B2A3D !important;
   color: #FFFFFF !important;
 }
-html[data-theme="light"] :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) *,
-.light :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]) * {
+html[data-theme="light"] :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) *,
+.light :is(button, a):is(.bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) * {
   color: #FFFFFF !important;
 }
 
