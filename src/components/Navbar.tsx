@@ -195,11 +195,11 @@ export default function Navbar({
                   window.location.href = "/";
                 }
               }}
-              className="group flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 hover:bg-yellow-100/70 dark:bg-gold/15 dark:hover:bg-gold/25 border border-slate-200 dark:border-gold/40 hover:border-yellow-400 dark:hover:border-gold text-slate-800 dark:text-amber-200 hover:text-black dark:hover:text-gold text-xs font-semibold tracking-wide transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
+              className="group flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-gold/15 dark:hover:bg-gold/25 border border-[#DCE3ED] dark:border-gold/40 dark:hover:border-gold text-[#24324A] dark:text-amber-200 dark:hover:text-gold text-xs font-semibold tracking-wide transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
               title="Back to previous page"
               aria-label="Back to previous page"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-slate-800 dark:text-gold group-hover:-translate-x-0.5 transition-transform" />
+              <ArrowLeft className="w-3.5 h-3.5 text-[#24324A] dark:text-gold group-hover:-translate-x-0.5 transition-transform" />
               <span className="hidden sm:inline">Back</span>
             </button>
           )}
@@ -243,10 +243,10 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => handleNav("/")}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border-0 whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border border-transparent whitespace-nowrap ${
               isForYouActive
-                ? "bg-[#D4AF37] hover:bg-[#E5C158] text-black shadow-xs shadow-[#D4AF37]/30"
-                : "bg-transparent text-slate-950 dark:text-white/70 hover:text-black dark:hover:text-[#D4AF37] hover:bg-[#D4AF37]/15 dark:hover:bg-white/5"
+                ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
+                : "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
             }`}
           >
             For you
@@ -255,10 +255,10 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => handleNav("/booking")}
-            className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border-0 whitespace-nowrap flex items-center gap-1 ${
+            className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border border-transparent whitespace-nowrap flex items-center gap-1 ${
               isMoviesActive
-                ? "bg-[#D4AF37] hover:bg-[#E5C158] text-black shadow-xs shadow-[#D4AF37]/30"
-                : "bg-transparent text-slate-950 dark:text-white/70 hover:text-black dark:hover:text-[#D4AF37] hover:bg-[#D4AF37]/15 dark:hover:bg-white/5"
+                ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
+                : "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
             }`}
           >
             <span>Movies</span>
@@ -266,7 +266,7 @@ export default function Navbar({
               <span
                 className={`inline-flex items-center gap-0.5 text-[8px] font-bold px-1 py-0.2 rounded-full font-mono ${
                   isMoviesActive
-                    ? "text-black bg-white/75 border border-black/15"
+                    ? "text-[#19283D] bg-white/80 border border-[#19283D]/15"
                     : "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-400/10 border border-emerald-200 dark:border-emerald-400/20"
                 }`}
               >
@@ -279,11 +279,11 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => handleNav("/events")}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border-0 flex items-center gap-1 whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border border-transparent flex items-center gap-1 whitespace-nowrap ${
               isEventsActive
-                ? "bg-[#D4AF37] hover:bg-[#E5C158] text-black shadow-xs shadow-[#D4AF37]/30"
+                ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
                 : isEventsLive
-                ? "bg-transparent text-slate-950 dark:text-white/70 hover:text-black dark:hover:text-[#D4AF37] hover:bg-[#D4AF37]/15 dark:hover:bg-white/5"
+                ? "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
                 : "bg-transparent text-rose-600 dark:text-rose-400"
             }`}
           >
@@ -292,7 +292,7 @@ export default function Navbar({
               <span
                 className={`inline-flex items-center gap-0.5 text-[8px] font-bold px-1 py-0.2 rounded-full font-mono ${
                   isEventsActive
-                    ? "text-black bg-white/75 border border-black/15"
+                    ? "text-[#19283D] bg-white/80 border border-[#19283D]/15"
                     : "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-400/10 border border-emerald-200 dark:border-emerald-400/20"
                 }`}
               >
@@ -334,11 +334,11 @@ export default function Navbar({
           <button
             type="button"
             onClick={handleOpenPasses}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[#C9A227] dark:border-gold bg-[#D4AF37] hover:bg-[#E5C158] active:scale-95 text-black dark:bg-gold dark:hover:bg-gold-light dark:text-black text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-xs shadow-[#D4AF37]/30 sm:shadow-sm transition-all cursor-pointer shrink-0"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] active:scale-95 text-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-xs sm:shadow-sm transition-all cursor-pointer shrink-0"
             title="My Bookings & Event Passes"
             aria-label="My Passes"
           >
-            <Ticket className="w-3.5 h-3.5 text-black dark:text-black shrink-0" />
+            <Ticket className="w-3.5 h-3.5 text-[#19283D] dark:text-black shrink-0" />
             <span className="hidden xs:inline sm:inline">My Passes</span>
           </button>
 
@@ -377,7 +377,7 @@ export default function Navbar({
               }}
               title={userEmail.toLowerCase().includes("superadmin") ? "Account Profile" : `Account: ${userEmail}`}
             >
-              <div className="w-6 h-6 rounded-full bg-[#1B2A3D] text-white border border-[#24344B] dark:bg-gold dark:text-black dark:border-gold flex items-center justify-center text-[10px] sm:text-[11px] font-extrabold shadow-xs shrink-0">
+              <div className="w-6 h-6 rounded-full bg-[#19283D] text-white border border-[#19283D] dark:bg-gold dark:text-black dark:border-gold flex items-center justify-center text-[10px] sm:text-[11px] font-extrabold shadow-xs shrink-0">
                 {userEmail.toLowerCase().includes("superadmin") ? <User className="w-3 h-3 text-white dark:text-black" /> : (userInitials || <User className="w-3 h-3 text-white dark:text-black" />)}
               </div>
               <span className="hidden lg:inline text-[11px] font-bold text-slate-900 dark:text-white/90 max-w-[70px] truncate">
@@ -404,7 +404,7 @@ export default function Navbar({
                   if (onOpenAuth) onOpenAuth("signin");
                   else window.location.href = "/login";
                 }}
-                className="inline-flex rounded-full border border-slate-300 dark:border-white/15 bg-transparent px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold text-slate-800 dark:text-white/80 hover:border-yellow-400 hover:text-black dark:hover:border-gold/40 dark:hover:text-gold transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex rounded-full border border-[#DCE3ED] dark:border-white/15 bg-white hover:bg-[#F3F6FA] dark:bg-transparent px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold text-[#24324A] dark:text-white/80 dark:hover:border-gold/40 dark:hover:text-gold transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign In
               </button>
@@ -414,7 +414,7 @@ export default function Navbar({
                   if (onOpenAuth) onOpenAuth("signup");
                   else window.location.href = "/register";
                 }}
-                className="hidden md:inline-flex rounded-full bg-[#D4AF37] hover:bg-[#E5C158] px-3 py-1.5 text-xs text-black font-extrabold border border-[#C9A227] dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-xs shadow-[#D4AF37]/30 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden md:inline-flex rounded-full bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] px-3 py-1.5 text-xs text-[#19283D] font-extrabold border border-transparent dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign Up
               </button>
@@ -449,8 +449,8 @@ export default function Navbar({
               }}
               className="flex items-center gap-2 p-2.5 rounded-xl bg-[#FAF3E6] dark:bg-gold/15 border border-[#E5DED1] dark:border-gold/30 text-left cursor-pointer hover:bg-[#EBE5DA] dark:hover:bg-gold/25 transition-all"
             >
-              <div className="w-7 h-7 rounded-lg bg-[#D4AF37] text-black dark:bg-gold dark:text-black flex items-center justify-center shrink-0 shadow-xs shadow-[#D4AF37]/30">
-                <Ticket className="w-4 h-4 text-black dark:text-black" />
+              <div className="w-7 h-7 rounded-lg bg-[#D9B43B] text-[#19283D] dark:bg-gold dark:text-black flex items-center justify-center shrink-0 shadow-xs">
+                <Ticket className="w-4 h-4 text-[#19283D] dark:text-black" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-black text-[#24344B] dark:text-amber-200 leading-tight truncate">My Passes</div>
@@ -734,7 +734,7 @@ export default function Navbar({
                     if (onOpenAuth) onOpenAuth("signin"); 
                     else window.location.href = "/login"; 
                   }}
-                  className="flex-1 rounded-xl border border-slate-300 dark:border-white/20 bg-transparent py-2.5 text-center text-xs font-bold text-slate-800 dark:text-white/90 hover:border-yellow-400 hover:text-black dark:hover:border-gold dark:hover:text-gold transition-all cursor-pointer"
+                  className="flex-1 rounded-xl border border-[#DCE3ED] dark:border-white/20 bg-white hover:bg-[#F3F6FA] dark:bg-transparent py-2.5 text-center text-xs font-bold text-[#24324A] dark:text-white/90 dark:hover:border-gold dark:hover:text-gold transition-all cursor-pointer"
                 >
                   Sign In
                 </button>
@@ -745,7 +745,7 @@ export default function Navbar({
                     if (onOpenAuth) onOpenAuth("signup"); 
                     else window.location.href = "/register"; 
                   }}
-                  className="flex-1 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] py-2.5 text-center text-xs font-black text-black border border-[#C9A227] dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-md shadow-[#D4AF37]/25 transition-all cursor-pointer"
+                  className="flex-1 rounded-xl bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] py-2.5 text-center text-xs font-black text-[#19283D] border border-transparent dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-md transition-all cursor-pointer"
                 >
                   Sign Up
                 </button>

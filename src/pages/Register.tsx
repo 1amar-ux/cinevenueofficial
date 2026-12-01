@@ -85,11 +85,12 @@ export default function Register() {
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate(-1)}
           sx={{
-            color: "#F84464",
-            borderColor: "#F84464",
+            backgroundColor: "var(--cv-btn-secondary-bg)",
+            color: "var(--cv-btn-secondary-text)",
+            borderColor: "var(--cv-btn-secondary-border)",
             "&:hover": {
-              borderColor: "#df3553",
-              backgroundColor: "rgba(248, 68, 100, 0.08)",
+              borderColor: "var(--cv-btn-secondary-border)",
+              backgroundColor: "var(--cv-btn-secondary-hover)",
             },
           }}
           variant="outlined"
@@ -97,7 +98,15 @@ export default function Register() {
           Back
         </Button>
       </Box>
-      <Paper sx={{ p: 4, borderRadius: 2 }}>
+      <Paper
+        sx={{
+          p: 4,
+          borderRadius: 2,
+          backgroundColor: "var(--cv-card)",
+          color: "var(--cv-text-primary)",
+          border: "1px solid var(--cv-border)",
+        }}
+      >
         <Typography variant="h4" sx={{ fontWeight: "bold" }} align="center" gutterBottom>
           Create Account
         </Typography>
@@ -160,7 +169,18 @@ export default function Register() {
           size="large"
           disabled={loading}
           onClick={handleRegister}
-          sx={{ mt: 3, backgroundColor: "#F84464", "&:hover": { backgroundColor: "#df3553" } }}
+          sx={{
+            mt: 3,
+            backgroundColor: "var(--cv-btn-primary-bg)",
+            color: "var(--cv-btn-primary-text)",
+            fontWeight: 800,
+            "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+            "&:active": { backgroundColor: "var(--cv-btn-primary-active)" },
+            "&.Mui-disabled": {
+              backgroundColor: "var(--cv-btn-disabled-bg)",
+              color: "var(--cv-btn-disabled-text)",
+            },
+          }}
         >
           {loading ? "Creating Account..." : "Register"}
         </Button>
@@ -179,9 +199,13 @@ export default function Register() {
           }}
           sx={{
             mt: 2,
-            borderColor: "var(--cv-border)",
-            color: "var(--cv-text-primary)",
-            "&:hover": { borderColor: "#D4AF37", backgroundColor: "rgba(212,175,55,0.08)" }
+            backgroundColor: "var(--cv-btn-secondary-bg)",
+            borderColor: "var(--cv-btn-secondary-border)",
+            color: "var(--cv-btn-secondary-text)",
+            "&:hover": {
+              borderColor: "var(--cv-btn-secondary-border)",
+              backgroundColor: "var(--cv-btn-secondary-hover)",
+            },
           }}
         >
           Continue with Google
@@ -193,7 +217,7 @@ export default function Register() {
             <Button
               variant="text"
               onClick={() => navigate("/login")}
-              sx={{ color: "#D4AF37", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
+              sx={{ color: "var(--cv-link-gold)", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
             >
               Sign In
             </Button>

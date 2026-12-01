@@ -1947,7 +1947,7 @@ export default function AdminPanel({
           <div className="text-center">
             <button
               onClick={onClose}
-              className="text-[10px] font-bold text-text-muted hover:text-text-primary uppercase tracking-wider transition-colors bg-transparent border-0 cursor-pointer"
+              className="text-[10px] font-bold text-[#475569] dark:text-[#9CA3AF] hover:text-[#19283D] dark:hover:text-text-primary uppercase tracking-wider transition-colors bg-transparent border-0 cursor-pointer"
             >
               ← Return to Main Website
             </button>

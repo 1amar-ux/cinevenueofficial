@@ -63,8 +63,8 @@ export default function ThemeToggle({ className = "", variant = "dropdown" }: Th
               onClick={() => setThemeMode(mode)}
               className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 isSelected
-                  ? "bg-[#1B2A3D] text-white dark:bg-gold dark:text-black shadow-xs font-bold"
-                  : "text-[#555B65] dark:text-text-secondary hover:text-[#24344B] dark:hover:text-gold hover:bg-[#FAF3E6] dark:hover:bg-white/5"
+                  ? "bg-[#19283D] hover:bg-[#263A55] text-white dark:bg-gold dark:text-black shadow-xs font-bold"
+                  : "text-[#24324A] dark:text-text-secondary hover:bg-[#F3F6FA] dark:hover:text-gold dark:hover:bg-white/5"
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -85,7 +85,7 @@ export default function ThemeToggle({ className = "", variant = "dropdown" }: Th
         aria-expanded={isOpen}
         aria-label={`Current theme: ${themeMode}. Click to change theme.`}
         title={`Theme: ${themeMode.charAt(0).toUpperCase() + themeMode.slice(1)}`}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF3E6] dark:bg-white/5 dark:hover:bg-white/10 border border-[#E5DED1] dark:border-white/10 hover:border-[#A87932] dark:hover:border-gold/50 text-[#24344B] dark:text-text-primary hover:text-[#1B2A3D] dark:hover:text-gold transition-all duration-150 cursor-pointer text-xs font-medium active:scale-95 shadow-xs dark:shadow-sm"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F3F6FA] dark:bg-white/5 dark:hover:bg-white/10 border border-[#DCE3ED] dark:border-white/10 dark:hover:border-gold/50 text-[#24324A] dark:text-text-primary dark:hover:text-gold transition-all duration-150 cursor-pointer text-xs font-medium active:scale-95 shadow-xs dark:shadow-sm"
       >
         <CurrentIcon className="w-3.5 h-3.5 text-[#A87932] dark:text-gold shrink-0 transition-transform duration-200" />
         <span className="hidden sm:inline capitalize">{themeMode}</span>
@@ -112,12 +112,12 @@ export default function ThemeToggle({ className = "", variant = "dropdown" }: Th
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     isSelected
-                      ? "bg-[#1B2A3D] text-white dark:bg-gold dark:text-black shadow-xs"
-                      : "text-[#555B65] dark:text-text-secondary hover:text-[#24344B] dark:hover:text-gold hover:bg-[#FAF3E6] dark:hover:bg-white/5"
+                      ? "bg-[#19283D] hover:bg-[#263A55] text-white dark:bg-gold dark:text-black shadow-xs"
+                      : "text-[#24324A] dark:text-text-secondary hover:bg-[#F3F6FA] dark:hover:text-gold dark:hover:bg-white/5"
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <Icon className={`w-4 h-4 ${isSelected ? "text-[#A87932] dark:text-black" : "text-[#7E8590] dark:text-text-muted"}`} />
+                    <Icon className={`w-4 h-4 ${isSelected ? "text-white dark:text-black" : "text-[#7E8590] dark:text-text-muted"}`} />
                     <span>{label}</span>
                   </div>
                   {isSelected && <Check className="w-3.5 h-3.5 text-white dark:text-black" />}

@@ -486,7 +486,7 @@ export default function MovieDetails() {
                     onClick={() => setActiveVideoModal(activeVideos[0])}
                     className="px-6 py-3.5 bg-white/5 hover:bg-white/10 border border-white/15 text-white text-sm font-bold rounded-xl transition-all flex items-center gap-2 cursor-pointer shadow-md"
                   >
-                    <Play className="w-4 h-4 text-white fill-white" />
+                    <Play className="w-4 h-4 fill-current" />
                     <span>Watch Trailer</span>
                   </button>
                 )}

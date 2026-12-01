@@ -167,11 +167,12 @@ export default function Login() {
             }
           }}
           sx={{
-            color: "#F84464",
-            borderColor: "#F84464",
+            backgroundColor: "var(--cv-btn-secondary-bg)",
+            color: "var(--cv-btn-secondary-text)",
+            borderColor: "var(--cv-btn-secondary-border)",
             "&:hover": {
-              borderColor: "#df3553",
-              backgroundColor: "rgba(248, 68, 100, 0.08)",
+              borderColor: "var(--cv-btn-secondary-border)",
+              backgroundColor: "var(--cv-btn-secondary-hover)",
             },
           }}
           variant="outlined"
@@ -180,7 +181,15 @@ export default function Login() {
         </Button>
       </Box>
 
-      <Paper sx={{ p: 4, borderRadius: 2 }}>
+      <Paper
+        sx={{
+          p: 4,
+          borderRadius: 2,
+          backgroundColor: "var(--cv-card)",
+          color: "var(--cv-text-primary)",
+          border: "1px solid var(--cv-border)",
+        }}
+      >
         {/* ========================================================
             1. SIGN IN MODE
            ======================================================== */}
@@ -230,7 +239,7 @@ export default function Login() {
                   setSuccess("");
                   setViewMode("forgot");
                 }}
-                sx={{ color: "#D4AF37", textTransform: "none", fontSize: "0.85rem", p: 0 }}
+                sx={{ color: "var(--cv-link-gold)", fontWeight: 600, textTransform: "none", fontSize: "0.85rem", p: 0 }}
               >
                 Forgot Password?
               </Button>
@@ -242,7 +251,18 @@ export default function Login() {
               size="large"
               disabled={loading}
               onClick={handleLogin}
-              sx={{ mt: 2.5, backgroundColor: "#F84464", "&:hover": { backgroundColor: "#df3553" } }}
+              sx={{
+                mt: 2.5,
+                backgroundColor: "var(--cv-btn-primary-bg)",
+                color: "var(--cv-btn-primary-text)",
+                fontWeight: 800,
+                "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+                "&:active": { backgroundColor: "var(--cv-btn-primary-active)" },
+                "&.Mui-disabled": {
+                  backgroundColor: "var(--cv-btn-disabled-bg)",
+                  color: "var(--cv-btn-disabled-text)",
+                },
+              }}
             >
               {loading ? "Signing in..." : "Login"}
             </Button>
@@ -261,9 +281,13 @@ export default function Login() {
               }}
               sx={{
                 mt: 2,
-                borderColor: "var(--cv-border)",
-                color: "var(--cv-text-primary)",
-                "&:hover": { borderColor: "#D4AF37", backgroundColor: "rgba(212,175,55,0.08)" }
+                backgroundColor: "var(--cv-btn-secondary-bg)",
+                borderColor: "var(--cv-btn-secondary-border)",
+                color: "var(--cv-btn-secondary-text)",
+                "&:hover": {
+                  borderColor: "var(--cv-btn-secondary-border)",
+                  backgroundColor: "var(--cv-btn-secondary-hover)",
+                },
               }}
             >
               Continue with Google
@@ -275,7 +299,7 @@ export default function Login() {
                 <Button
                   variant="text"
                   onClick={() => navigate("/register")}
-                  sx={{ color: "#D4AF37", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
+                  sx={{ color: "var(--cv-link-gold)", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
                 >
                   Sign Up
                 </Button>
@@ -321,10 +345,16 @@ export default function Login() {
               onClick={handleSendOtp}
               sx={{
                 mt: 3,
-                backgroundColor: "#D4AF37",
-                color: "#000",
+                backgroundColor: "var(--cv-btn-primary-bg)",
+                color: "var(--cv-btn-primary-text)",
+                border: "1px solid transparent",
                 fontWeight: "bold",
-                "&:hover": { backgroundColor: "#c59f2a" }
+                "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+                "&:active": { backgroundColor: "var(--cv-btn-primary-active)" },
+                "&.Mui-disabled": {
+                  backgroundColor: "var(--cv-btn-disabled-bg)",
+                  color: "var(--cv-btn-disabled-text)",
+                },
               }}
             >
               {loading ? "Dispatching OTP..." : "Send Verification OTP"}
@@ -338,7 +368,7 @@ export default function Login() {
                   setError("");
                   setSuccess("");
                 }}
-                sx={{ color: "#9CA3AF", textTransform: "none", fontSize: "0.85rem" }}
+                sx={{ color: "var(--cv-muted)", textTransform: "none", fontSize: "0.85rem", fontWeight: 600 }}
               >
                 ← Back to Login
               </Button>
@@ -355,7 +385,7 @@ export default function Login() {
               Verify OTP & Reset Password
             </Typography>
             <Typography color="text.secondary" align="center" sx={{ mb: 2, fontSize: "0.875rem" }}>
-              Enter the 6-digit OTP sent to <strong style={{ color: "#D4AF37" }}>{otpDestination || forgotIdentifier}</strong>
+              Enter the 6-digit OTP sent to <strong style={{ color: "var(--cv-link-gold)" }}>{otpDestination || forgotIdentifier}</strong>
             </Typography>
 
             {otpDeliveredCode && (
@@ -364,19 +394,19 @@ export default function Login() {
                   mb: 2.5,
                   p: 2,
                   borderRadius: 2,
-                  bgcolor: "rgba(212, 175, 55, 0.1)",
-                  border: "1px solid rgba(212, 175, 55, 0.4)",
+                  bgcolor: "rgba(217, 180, 59, 0.12)",
+                  border: "1px solid rgba(139, 97, 36, 0.35)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between"
                 }}
               >
                 <Box>
-                  <Typography variant="caption" sx={{ color: "#D4AF37", fontWeight: "bold", textTransform: "uppercase", display: "block" }}>
+                  <Typography variant="caption" sx={{ color: "var(--cv-link-gold)", fontWeight: "bold", textTransform: "uppercase", display: "block" }}>
                     Verification Code (OTP) Sent
                   </Typography>
-                  <Typography variant="body2" sx={{ color: "#fff", mt: 0.5 }}>
-                    OTP: <span style={{ fontFamily: "monospace", fontWeight: 900, fontSize: "1.1rem", letterSpacing: "2px", color: "#D4AF37", backgroundColor: "rgba(0,0,0,0.5)", padding: "2px 8px", borderRadius: "4px" }}>{otpDeliveredCode}</span>
+                  <Typography variant="body2" sx={{ color: "var(--cv-text)", mt: 0.5 }}>
+                    OTP: <span style={{ fontFamily: "monospace", fontWeight: 900, fontSize: "1.1rem", letterSpacing: "2px", color: "var(--cv-btn-primary-text)", backgroundColor: "var(--cv-btn-primary-bg)", padding: "2px 8px", borderRadius: "4px" }}>{otpDeliveredCode}</span>
                   </Typography>
                 </Box>
                 {resetCode !== otpDeliveredCode && (
@@ -387,7 +417,14 @@ export default function Login() {
                       setResetCode(otpDeliveredCode);
                       setError("");
                     }}
-                    sx={{ backgroundColor: "#D4AF37", color: "#000", fontWeight: "bold", textTransform: "none" }}
+                    sx={{
+                      backgroundColor: "var(--cv-btn-primary-bg)",
+                      color: "var(--cv-btn-primary-text)",
+                      border: "1px solid transparent",
+                      fontWeight: "bold",
+                      textTransform: "none",
+                      "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+                    }}
                   >
                     Auto-Fill
                   </Button>
@@ -449,7 +486,7 @@ export default function Login() {
                   setError("");
                   setSuccess("");
                 }}
-                sx={{ color: "#9CA3AF", textTransform: "none", fontSize: "0.8rem", p: 0 }}
+                sx={{ color: "var(--cv-muted)", textTransform: "none", fontSize: "0.8rem", fontWeight: 600, p: 0 }}
               >
                 Change Mobile/Email
               </Button>
@@ -458,7 +495,7 @@ export default function Login() {
                 variant="text"
                 disabled={loading || resendCooldown > 0}
                 onClick={handleSendOtp}
-                sx={{ color: "#D4AF37", textTransform: "none", fontSize: "0.8rem", p: 0 }}
+                sx={{ color: "var(--cv-link-gold)", textTransform: "none", fontSize: "0.8rem", fontWeight: 600, p: 0 }}
               >
                 {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : "Resend OTP"}
               </Button>
@@ -472,10 +509,16 @@ export default function Login() {
               onClick={handleResetPassword}
               sx={{
                 mt: 2,
-                backgroundColor: "#D4AF37",
-                color: "#000",
+                backgroundColor: "var(--cv-btn-primary-bg)",
+                color: "var(--cv-btn-primary-text)",
+                border: "1px solid transparent",
                 fontWeight: "bold",
-                "&:hover": { backgroundColor: "#c59f2a" }
+                "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+                "&:active": { backgroundColor: "var(--cv-btn-primary-active)" },
+                "&.Mui-disabled": {
+                  backgroundColor: "var(--cv-btn-disabled-bg)",
+                  color: "var(--cv-btn-disabled-text)",
+                },
               }}
             >
               {loading ? "Verifying & Updating..." : "Verify OTP & Reset Password"}

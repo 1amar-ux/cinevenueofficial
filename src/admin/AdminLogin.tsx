@@ -264,7 +264,7 @@ export default function AdminLogin({ defaultMode }: AdminLoginProps = {}) {
         <div className="text-center pt-2">
           <button
             onClick={() => navigate("/")}
-            className="text-[11px] text-text-muted hover:text-gold transition-colors font-mono cursor-pointer bg-transparent border-none"
+            className="text-[11px] text-[#475569] dark:text-[#9CA3AF] hover:text-[#19283D] dark:hover:text-gold transition-colors font-mono cursor-pointer bg-transparent border-none font-semibold"
           >
             ← Return to Main Website
           </button>

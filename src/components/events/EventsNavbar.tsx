@@ -53,10 +53,10 @@ export default function EventsNavbar() {
             {/* Quick My Passes Pill */}
             <Link
               to="/events/my-passes"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-yellow-400/80 bg-[#FEF08A] hover:bg-[#FDE047] text-slate-950 text-xs font-black uppercase tracking-wider shadow-xs transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black text-xs font-black uppercase tracking-wider shadow-xs transition-all"
               title="My Event Passes"
             >
-              <Ticket className="w-3.5 h-3.5 text-slate-950" />
+              <Ticket className="w-3.5 h-3.5 text-[#19283D] dark:text-black" />
               <span>My Passes</span>
             </Link>
 
@@ -65,7 +65,7 @@ export default function EventsNavbar() {
             
             <Link
               to="/"
-              className="px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-text-secondary hover:text-slate-950 dark:hover:text-white border border-gray-300 dark:border-white/10 rounded-full hover:bg-gray-100 dark:hover:bg-white/5 transition-all whitespace-nowrap"
+              className="px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#24324A] dark:text-text-secondary dark:hover:text-white border border-[#DCE3ED] dark:border-white/10 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-transparent dark:hover:bg-white/5 transition-all whitespace-nowrap"
             >
               Back to Movies
             </Link>
@@ -75,10 +75,10 @@ export default function EventsNavbar() {
             {/* Quick Passes on Mobile */}
             <Link
               to="/events/my-passes"
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-yellow-400/80 bg-[#FEF08A] text-slate-950 text-[10px] font-black uppercase tracking-wider shadow-xs"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-gold dark:text-black text-[10px] font-black uppercase tracking-wider shadow-xs"
               title="My Event Passes"
             >
-              <Ticket className="w-3 h-3 text-slate-950" />
+              <Ticket className="w-3 h-3 text-[#19283D] dark:text-black" />
               <span>Passes</span>
             </Link>
 
