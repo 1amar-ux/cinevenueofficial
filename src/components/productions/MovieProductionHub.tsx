@@ -89,7 +89,7 @@ export default function MovieProductionHub({
               <button
                 type="button"
                 onClick={() => window.location.href = "/settings?section=proposals"}
-                className="btn-secondary hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-[#D4AF37]/10 hover:bg-[#F3F6FA] dark:hover:bg-[#D4AF37]/20 text-[#24324A] dark:text-amber-300 border border-[#DCE3ED] dark:border-[#D4AF37]/30 transition-all cursor-pointer"
+                className="btn-secondary hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-[#D4AF37]/10 hover:bg-[#F3F6FA] dark:hover:bg-[#D4AF37]/20 text-[#19283D] dark:text-amber-300 border border-[#DCE3ED] dark:border-[#D4AF37]/30 transition-all cursor-pointer"
                 title="View your submitted proposal reviews in Settings"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#8B6124] dark:text-[#D4AF37]" />
@@ -99,7 +99,7 @@ export default function MovieProductionHub({
               <button
                 type="button"
                 onClick={onNavigateHome}
-                className="btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-white/5 hover:bg-[#F3F6FA] dark:hover:bg-white/10 text-[#24324A] dark:text-white border border-[#DCE3ED] dark:border-white/10 dark:hover:border-gold/30 transition-all cursor-pointer flex items-center gap-2"
+                className="btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-white/5 hover:bg-[#F3F6FA] dark:hover:bg-white/10 text-[#19283D] dark:text-white border border-[#DCE3ED] dark:border-white/10 dark:hover:border-gold/30 transition-all cursor-pointer flex items-center gap-2"
                 title="Return to Home"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-[#8B6124] dark:text-gold" />

@@ -195,11 +195,11 @@ export default function Navbar({
                   window.location.href = "/";
                 }
               }}
-              className="group flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-gold/15 dark:hover:bg-gold/25 border border-[#DCE3ED] dark:border-gold/40 dark:hover:border-gold text-[#24324A] dark:text-amber-200 dark:hover:text-gold text-xs font-semibold tracking-wide transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
+              className="group flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-gold/15 dark:hover:bg-gold/25 border border-[#DCE3ED] dark:border-gold/40 dark:hover:border-gold text-[#19283D] dark:text-amber-200 dark:hover:text-gold text-xs font-semibold tracking-wide transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
               title="Back to previous page"
               aria-label="Back to previous page"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#24324A] dark:text-gold group-hover:-translate-x-0.5 transition-transform" />
+              <ArrowLeft className="w-3.5 h-3.5 text-[#19283D] dark:text-gold group-hover:-translate-x-0.5 transition-transform" />
               <span className="hidden sm:inline">Back</span>
             </button>
           )}
@@ -246,7 +246,7 @@ export default function Navbar({
             className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border border-transparent whitespace-nowrap ${
               isForYouActive
                 ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
-                : "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
+                : "bg-transparent text-[#19283D] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
             }`}
           >
             For you
@@ -258,7 +258,7 @@ export default function Navbar({
             className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer border border-transparent whitespace-nowrap flex items-center gap-1 ${
               isMoviesActive
                 ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
-                : "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
+                : "bg-transparent text-[#19283D] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
             }`}
           >
             <span>Movies</span>
@@ -283,7 +283,7 @@ export default function Navbar({
               isEventsActive
                 ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black shadow-xs shadow-[#D9B43B]/25"
                 : isEventsLive
-                ? "bg-transparent text-[#24324A] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
+                ? "bg-transparent text-[#19283D] dark:text-white/70 hover:text-[#19283D] dark:hover:text-[#D4AF37] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
                 : "bg-transparent text-rose-600 dark:text-rose-400"
             }`}
           >
@@ -404,7 +404,7 @@ export default function Navbar({
                   if (onOpenAuth) onOpenAuth("signin");
                   else window.location.href = "/login";
                 }}
-                className="inline-flex rounded-full border border-[#DCE3ED] dark:border-white/15 bg-white hover:bg-[#F3F6FA] dark:bg-transparent px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold text-[#24324A] dark:text-white/80 dark:hover:border-gold/40 dark:hover:text-gold transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex rounded-full border border-[#DCE3ED] dark:border-white/15 bg-white hover:bg-[#F3F6FA] dark:bg-transparent px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-bold text-[#19283D] dark:text-white/80 dark:hover:border-gold/40 dark:hover:text-gold transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign In
               </button>
@@ -704,7 +704,7 @@ export default function Navbar({
                     else window.location.href = "/account";
                   }}
                 >
-                  <div className="w-8 h-8 rounded-full bg-[#1B2A3D] text-white border border-[#24344B] dark:bg-gold dark:text-black dark:border-gold flex items-center justify-center text-xs font-extrabold shrink-0 shadow-xs">
+                  <div className="w-8 h-8 rounded-full bg-[#19283D] text-white border border-[#19283D] dark:bg-gold dark:text-black dark:border-gold flex items-center justify-center text-xs font-extrabold shrink-0 shadow-xs">
                     {userEmail.toLowerCase().includes("superadmin") ? <User className="w-4 h-4 text-white dark:text-black" /> : (userInitials || <User className="w-4 h-4 text-white dark:text-black" />)}
                   </div>
                   <div className="min-w-0">
@@ -734,7 +734,7 @@ export default function Navbar({
                     if (onOpenAuth) onOpenAuth("signin"); 
                     else window.location.href = "/login"; 
                   }}
-                  className="flex-1 rounded-xl border border-[#DCE3ED] dark:border-white/20 bg-white hover:bg-[#F3F6FA] dark:bg-transparent py-2.5 text-center text-xs font-bold text-[#24324A] dark:text-white/90 dark:hover:border-gold dark:hover:text-gold transition-all cursor-pointer"
+                  className="flex-1 rounded-xl border border-[#DCE3ED] dark:border-white/20 bg-white hover:bg-[#F3F6FA] dark:bg-transparent py-2.5 text-center text-xs font-bold text-[#19283D] dark:text-white/90 dark:hover:border-gold dark:hover:text-gold transition-all cursor-pointer"
                 >
                   Sign In
                 </button>

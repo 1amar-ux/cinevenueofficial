@@ -972,11 +972,11 @@ export default function EventsShowcase({
             type="button"
             onClick={() => setIsFilterDrawerOpen(true)}
             id="event-filter-button"
-            className="btn-secondary px-4.5 py-2.5 rounded-xl bg-white dark:bg-[#0F1015] hover:bg-[#F3F6FA] dark:hover:bg-[#161720] border border-[#DCE3ED] dark:border-2 dark:border-gold/70 dark:hover:border-gold text-[#24324A] dark:text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2.5 transition-all shadow-sm dark:shadow-md dark:shadow-gold/10 dark:hover:shadow-gold/25 cursor-pointer active:scale-95 group shrink-0"
+            className="btn-secondary px-4.5 py-2.5 rounded-xl bg-white dark:bg-[#0F1015] hover:bg-[#F3F6FA] dark:hover:bg-[#161720] border border-[#DCE3ED] dark:border-2 dark:border-gold/70 dark:hover:border-gold text-[#19283D] dark:text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2.5 transition-all shadow-sm dark:shadow-md dark:shadow-gold/10 dark:hover:shadow-gold/25 cursor-pointer active:scale-95 group shrink-0"
             title="Open comprehensive event filters"
           >
             <SlidersHorizontal className="w-4 h-4 text-[#8B6124] dark:text-gold group-hover:rotate-90 transition-transform duration-300 stroke-[2.5]" />
-            <span className="font-extrabold text-[#24324A] dark:text-white group-hover:text-[#19283D] dark:group-hover:text-gold transition-colors">Filters</span>
+            <span className="font-extrabold text-[#19283D] dark:text-white group-hover:text-[#19283D] dark:group-hover:text-gold transition-colors">Filters</span>
             {activeFilterCount > 0 && (
               <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-black bg-[#D9B43B] dark:bg-gold text-[#19283D] dark:text-black font-mono shadow-xs animate-pulse">
                 {activeFilterCount}

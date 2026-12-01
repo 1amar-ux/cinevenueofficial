@@ -242,10 +242,10 @@ export default function NowShowing({
                   movieTitle: movie.title,
                 });
               }}
-              className="btn-dark absolute bottom-2.5 left-2.5 bg-[#19283D] hover:bg-[#C9A52E] active:bg-[#B99525] dark:bg-black/80 dark:hover:bg-gold text-white hover:text-[#19283D] dark:hover:text-black border border-white/25 px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider backdrop-blur-md flex items-center gap-1 transition-all z-20 cursor-pointer shadow-md"
+              className="btn-navy absolute bottom-2.5 left-2.5 bg-[#19283D] hover:bg-[#293D57] dark:bg-black/80 dark:hover:bg-gold text-white hover:text-white dark:hover:text-black border border-white/25 px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider backdrop-blur-md flex items-center gap-1 transition-all z-20 cursor-pointer shadow-md"
               title="Watch Trailer"
             >
-              <Play className="w-2.5 h-2.5 fill-current" />
+              <Play className="w-2.5 h-2.5 fill-current text-white dark:text-current" />
               <span>Trailer</span>
             </button>
           )}
@@ -289,7 +289,7 @@ export default function NowShowing({
                 setRatingMovie(movie);
                 setAudienceRatingScore(10);
               }}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-[#F3F6FA] text-[#24324A] border border-[#DCE3ED] dark:bg-amber-500/10 dark:hover:bg-[#eb4e62] dark:text-amber-400 dark:hover:text-white dark:border-amber-500/20 dark:hover:border-[#eb4e62] text-[10px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
+              className="flex-1 py-1.5 px-2 rounded-xl bg-white hover:bg-[#F3F6FA] text-[#19283D] border border-[#DCE3ED] dark:bg-amber-500/10 dark:hover:bg-[#eb4e62] dark:text-amber-400 dark:hover:text-white dark:border-amber-500/20 dark:hover:border-[#eb4e62] text-[10px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
               title="Rate this movie"
             >
               <Star className="w-3 h-3 fill-current" />
@@ -346,7 +346,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("ALL")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border border-transparent ${
-                activeCategory === "ALL" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#24324A] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
+                activeCategory === "ALL" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#19283D] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
               }`}
             >
               All Films
@@ -354,7 +354,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("NOW_SHOWING")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border border-transparent ${
-                activeCategory === "NOW_SHOWING" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#24324A] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
+                activeCategory === "NOW_SHOWING" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#19283D] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
               }`}
             >
               In Theatres
@@ -362,7 +362,7 @@ export default function NowShowing({
             <button
               onClick={() => setActiveCategory("COMING_SOON")}
               className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border border-transparent ${
-                activeCategory === "COMING_SOON" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#24324A] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
+                activeCategory === "COMING_SOON" ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] shadow-sm dark:bg-gold dark:text-black" : "text-[#19283D] dark:text-white/75 hover:bg-[#F3F6FA] dark:hover:bg-transparent dark:hover:text-white bg-transparent"
               }`}
             >
               Coming Soon
@@ -393,7 +393,7 @@ export default function NowShowing({
               className={`px-3.5 py-1 text-xs font-semibold tracking-wide rounded-full transition-all cursor-pointer border shrink-0 ${
                 activeTab === lang
                   ? "bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] border-transparent dark:bg-white dark:hover:bg-white dark:text-black dark:border-white shadow-xs font-bold"
-                  : "bg-white hover:bg-[#F3F6FA] text-[#24324A] border-[#DCE3ED] dark:bg-white/[0.04] dark:text-white/70 dark:border-white/10 dark:hover:border-white/30 dark:hover:text-white"
+                  : "bg-white hover:bg-[#F3F6FA] text-[#19283D] border-[#DCE3ED] dark:bg-white/[0.04] dark:text-white/70 dark:border-white/10 dark:hover:border-white/30 dark:hover:text-white"
               }`}
             >
               {lang.charAt(0).toUpperCase() + lang.slice(1)}
@@ -411,7 +411,7 @@ export default function NowShowing({
                 className={`px-3 py-1 rounded-full text-[11px] font-medium transition-all shrink-0 cursor-pointer border ${
                   selectedGenre.toLowerCase() === g.toLowerCase()
                     ? "bg-[#D9B43B] hover:bg-[#C9A52E] text-[#19283D] border-transparent font-bold dark:bg-gold/20 dark:text-gold dark:border-gold/50"
-                    : "bg-white hover:bg-[#F3F6FA] text-[#24324A] border-[#DCE3ED] dark:bg-transparent dark:text-white/50 dark:border-white/10 dark:hover:text-white"
+                    : "bg-white hover:bg-[#F3F6FA] text-[#19283D] border-[#DCE3ED] dark:bg-transparent dark:text-white/50 dark:border-white/10 dark:hover:text-white"
                 }`}
               >
                 {g}

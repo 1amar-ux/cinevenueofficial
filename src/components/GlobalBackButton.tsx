@@ -66,9 +66,9 @@ export default function GlobalBackButton() {
           onClick={handleBack}
           aria-label="Go Back to previous page"
           title="Back to previous page"
-          className="group flex items-center gap-2 px-3.5 py-2 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-gold/15 dark:hover:bg-gold/25 text-[#24324A] dark:text-amber-100 dark:hover:text-gold text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer active:scale-95 border border-[#DCE3ED] dark:border-gold/30 dark:hover:border-gold"
+          className="group flex items-center gap-2 px-3.5 py-2 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-gold/15 dark:hover:bg-gold/25 text-[#19283D] dark:text-amber-100 dark:hover:text-gold text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer active:scale-95 border border-[#DCE3ED] dark:border-gold/30 dark:hover:border-gold"
         >
-          <ArrowLeft className="w-4 h-4 text-[#24324A] dark:text-gold group-hover:-translate-x-1 transition-transform duration-150" />
+          <ArrowLeft className="w-4 h-4 text-[#19283D] dark:text-gold group-hover:-translate-x-1 transition-transform duration-150" />
           <span>Back</span>
         </button>
 
@@ -77,7 +77,7 @@ export default function GlobalBackButton() {
           onClick={() => navigate("/")}
           aria-label="Go to Home"
           title="Return to Home"
-          className="p-2 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-transparent dark:hover:bg-white/10 text-[#24324A] dark:text-white/75 dark:hover:text-gold transition-colors duration-150 cursor-pointer active:scale-95"
+          className="p-2 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-transparent dark:hover:bg-white/10 text-[#19283D] dark:text-white/75 dark:hover:text-gold transition-colors duration-150 cursor-pointer active:scale-95"
         >
           <Home className="w-3.5 h-3.5" />
         </button>

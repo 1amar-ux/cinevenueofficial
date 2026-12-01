@@ -56,6 +56,18 @@ html[data-theme="dark"],
   --cv-btn-disabled-bg: rgba(255, 255, 255, 0.08);
   --cv-btn-disabled-text: #9CA3AF;
 
+  --cv-btn-navy-bg: #19283D;
+  --cv-btn-navy-text: #FFFFFF;
+  --cv-btn-navy-hover: #293D57;
+
+  --cv-btn-success-bg: #27865C;
+  --cv-btn-success-text: #FFFFFF;
+  --cv-btn-success-hover: #20704C;
+
+  --cv-btn-danger-bg: #C94343;
+  --cv-btn-danger-text: #FFFFFF;
+  --cv-btn-danger-hover: #B03737;
+
   /* iOS Safe Area Inset Tokens (Notch, Dynamic Island, Home Indicator) */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -112,21 +124,29 @@ html[data-theme="light"],
   --cv-btn-primary-border: transparent;
 
   --cv-btn-secondary-bg: #FFFFFF;
-  --cv-btn-secondary-text: #24324A;
+  --cv-btn-secondary-text: #19283D;
   --cv-btn-secondary-border: #DCE3ED;
   --cv-btn-secondary-hover: #F3F6FA;
 
   --cv-btn-dark-bg: #19283D;
   --cv-btn-dark-text: #FFFFFF;
-  --cv-btn-dark-hover: #263A55;
+  --cv-btn-dark-hover: #293D57;
 
   --cv-btn-disabled-bg: #E9EDF2;
   --cv-btn-disabled-text: #8993A2;
 
-  /* Backward-compatible Navy Button Aliases */
+  /* Navy, Success, and Danger Light-Theme Button Tokens */
   --cv-btn-navy-bg: #19283D;
   --cv-btn-navy-text: #FFFFFF;
-  --cv-btn-navy-hover: #263A55;
+  --cv-btn-navy-hover: #293D57;
+
+  --cv-btn-success-bg: #27865C;
+  --cv-btn-success-text: #FFFFFF;
+  --cv-btn-success-hover: #20704C;
+
+  --cv-btn-danger-bg: #C94343;
+  --cv-btn-danger-text: #FFFFFF;
+  --cv-btn-danger-hover: #B03737;
 
   /* Champagne Luxury Tokens */
   --cv-champagne: #F4F0E8;
@@ -507,7 +527,7 @@ html[data-theme="light"] :is(
   .bg-\[\#0e0e11\], .bg-\[\#0e0f14\], .bg-\[\#0f1015\], .bg-\[\#101012\],
   .bg-\[\#101014\], .bg-\[\#101017\], .bg-\[\#101018\], .bg-\[\#101117\],
   .bg-\[\#101118\], .bg-\[\#10121C\]
-):not(.keep-dark):not(button:is(.bg-black, .bg-slate-950, .bg-gray-950, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\])):not(img):not(video):not(canvas),
+):not(.keep-dark):not(:is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-green-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\])):not(img):not(video):not(canvas),
 .light :is(
   #root,
   main,
@@ -544,7 +564,7 @@ html[data-theme="light"] :is(
   .bg-\[\#0e0e11\], .bg-\[\#0e0f14\], .bg-\[\#0f1015\], .bg-\[\#101012\],
   .bg-\[\#101014\], .bg-\[\#101017\], .bg-\[\#101018\], .bg-\[\#101117\],
   .bg-\[\#101118\], .bg-\[\#10121C\]
-):not(.keep-dark):not(button:is(.bg-black, .bg-slate-950, .bg-gray-950, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-\[\#eb4e62\])):not(img):not(video):not(canvas) {
+):not(.keep-dark):not(:is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-green-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\])):not(img):not(video):not(canvas) {
   background-color: var(--cv-bg) !important;
   color: var(--cv-text-primary) !important;
 }
@@ -624,7 +644,7 @@ html[data-theme="light"] :is(
   .bg-\[\#1e1e24\], .bg-\[\#1f1f23\], .bg-\[\#212124\], .bg-\[\#222228\],
   .bg-\[\#242015\], .bg-\[\#262629\], .bg-\[\#2B2312\],
   .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
-):not(.keep-dark):not(:is(button, a):is(.bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-\[\#19283D\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\])):not(img):not(video):not(canvas),
+):not(.keep-dark):not(:is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-green-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\])):not(img):not(video):not(canvas),
 .light :is(
   .bg-dark-card,
   .bg-dark-card2,
@@ -645,7 +665,7 @@ html[data-theme="light"] :is(
   .bg-\[\#1e1e24\], .bg-\[\#1f1f23\], .bg-\[\#212124\], .bg-\[\#222228\],
   .bg-\[\#242015\], .bg-\[\#262629\], .bg-\[\#2B2312\],
   .bg-black\/30, .bg-black\/40, .bg-black\/50, .bg-black\/60
-):not(.keep-dark):not(:is(button, a):is(.bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-\[\#19283D\], .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\])):not(img):not(video):not(canvas) {
+):not(.keep-dark):not(:is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-green-500, .bg-green-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\])):not(img):not(video):not(canvas) {
   background-color: var(--cv-card) !important;
   border-color: var(--cv-border) !important;
   color: var(--cv-text-primary) !important;
@@ -718,8 +738,8 @@ html[data-theme="light"] :is(h1, h2, h3, h4, h5, h6):not(.keep-white):not(button
 }
 
 /* Primary Text in Light Mode becomes Deep Navy #24344B */
-html[data-theme="light"] :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.btn-dark, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-blue-500, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep)):not(:is(.btn-dark, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-blue-500, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) *),
-.light :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.btn-dark, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-blue-500, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep)):not(:is(.btn-dark, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-blue-500, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep) *) {
+html[data-theme="light"] :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-blue-500, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep)):not(:is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-blue-500, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep) *),
+.light :is(.text-white, .text-slate-100, .text-slate-200, .text-zinc-100, .text-zinc-200, .text-\[\#F3F4F6\], .text-\[\#E0D8D0\], .text-text-primary):not(.keep-white):not(:is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-blue-500, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep)):not(:is(.btn-navy, .btn-dark, .btn-success, .btn-danger, .bg-slate-950, .bg-slate-900, .bg-gray-950, .bg-gray-900, .bg-zinc-900, .bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-blue-500, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-500, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#27865C\], .bg-\[\#C94343\], .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep) *) {
   color: #24344B !important;
 }
 
@@ -1006,8 +1026,9 @@ html[data-theme="light"] :is(.bg-yellow-100, .bg-yellow-200, .bg-amber-100, .bg-
 }
 
 /* Primary Buttons: Champagne Gold #D9B43B with Deep Navy #19283D Text in Light Mode */
-html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]),
-.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]) {
+html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]) {
+  background-image: none !important;
   background-color: var(--cv-btn-primary-bg) !important;
   color: var(--cv-btn-primary-text) !important;
   border-color: var(--cv-btn-primary-border) !important;
@@ -1015,82 +1036,124 @@ html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400
   box-shadow: 0 4px 14px 0 rgba(217, 180, 59, 0.25) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]):hover,
-.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]):hover {
+html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]):hover {
   background-color: var(--cv-btn-primary-hover) !important;
   color: var(--cv-btn-primary-text) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]):active,
-.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]):active {
+html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]):active,
+.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]):active {
   background-color: var(--cv-btn-primary-active) !important;
   color: var(--cv-btn-primary-text) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]) *,
-.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\]):not(:disabled):not([aria-disabled="true"]) * {
+html[data-theme="light"] :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]) *,
+.light :is(button, a):is(.btn-primary, .bg-gold, .bg-amber-400, .bg-yellow-400, .btn-butter, .bg-\[\#D4AF37\], .bg-\[\#D9B43B\], .bg-\[\#FDE047\], .bg-\[\#FEF08A\], .from-gold.text-black, .from-\[\#D4AF37\].text-black):not(:disabled):not([aria-disabled="true"]) * {
   color: var(--cv-btn-primary-text) !important;
 }
 
-/* Secondary Buttons: Crisp White #FFFFFF with #24324A Text & #DCE3ED Border */
-html[data-theme="light"] :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]),
-.light :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]) {
+/* Secondary Buttons: Crisp White #FFFFFF with Deep Navy #19283D Text & #DCE3ED Border */
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--cv-btn-secondary-bg) !important;
   color: var(--cv-btn-secondary-text) !important;
   border-color: var(--cv-btn-secondary-border) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):hover,
-.light :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):hover {
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):hover {
   background-color: var(--cv-btn-secondary-hover) !important;
   color: var(--cv-btn-secondary-text) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):not(:hover) *,
-.light :is(button, a):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):not(:hover) * {
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):not(:hover) *,
+.light :is(button, a, [role="button"]):is(.btn-secondary, .bg-slate-100, .bg-gray-100, .bg-white\/5, .bg-white\/\[0\.05\], .bg-white\/10, .bg-transparent:is(.border-slate-300, .border-gray-200, .border-gray-300, .border-white\/15, .border-white\/20)):not(:disabled):not([aria-disabled="true"]):not(:hover) * {
   color: var(--cv-btn-secondary-text) !important;
 }
 
-/* Dark Buttons (Only where intentionally required) -> #19283D with #FFFFFF Text */
-html[data-theme="light"] :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]),
-.light :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) {
-  background-color: var(--cv-btn-dark-bg) !important;
-  color: var(--cv-btn-dark-text) !important;
-  border-color: var(--cv-btn-dark-bg) !important;
+/* Navy Blue Buttons: #19283D Background, Bold (700) Pure White #FFFFFF Text & Icons, Hover #293D57 */
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--cv-btn-navy-bg) !important;
+  color: var(--cv-btn-navy-text) !important;
+  border-color: var(--cv-btn-navy-bg) !important;
+  font-weight: 700 !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]):hover,
-.light :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]):hover {
-  background-color: var(--cv-btn-dark-hover) !important;
-  color: var(--cv-btn-dark-text) !important;
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]):hover {
+  background-color: var(--cv-btn-navy-hover) !important;
+  color: var(--cv-btn-navy-text) !important;
+  border-color: var(--cv-btn-navy-hover) !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) *,
-.light :is(button, a):is(.btn-dark, .bg-gray-950, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) * {
-  color: var(--cv-btn-dark-text) !important;
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) *,
+.light :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) *,
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) svg,
+.light :is(button, a, [role="button"]):is(.btn-navy, .btn-dark, .bg-gray-950, .bg-gray-900, .bg-black, .bg-slate-950, .bg-slate-900, .bg-\[\#19283D\], .bg-\[\#19283D\]\/90, .bg-\[\#1B2A3D\], .bg-\[\#24344B\], .bg-\[\#131E2D\], .bg-\[\#0B1E3B\], .bg-\[\#293D57\], .bg-navy, .bg-navy-deep):not(:disabled):not([aria-disabled="true"]) svg {
+  color: var(--cv-btn-navy-text) !important;
 }
 
-/* Dark Overlay & Brand-Colored Buttons Maintain Pure White Text */
-html[data-theme="light"] :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]):not(:disabled):not([aria-disabled="true"]):not(:hover),
-.light :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]):not(:disabled):not([aria-disabled="true"]):not(:hover) {
+/* Success Buttons: #27865C Background with #FFFFFF Text & Icons */
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--cv-btn-success-bg) !important;
+  color: var(--cv-btn-success-text) !important;
+  border-color: var(--cv-btn-success-bg) !important;
+}
+
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]):hover {
+  background-color: var(--cv-btn-success-hover) !important;
+  color: var(--cv-btn-success-text) !important;
+}
+
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]) *,
+.light :is(button, a, [role="button"]):is(.btn-success, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-green-500, .bg-green-600, .bg-\[\#27865C\], .bg-\[\#10B981\]):not(:disabled):not([aria-disabled="true"]) * {
+  color: var(--cv-btn-success-text) !important;
+}
+
+/* Danger Buttons: #C94343 Background with #FFFFFF Text & Icons */
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--cv-btn-danger-bg) !important;
+  color: var(--cv-btn-danger-text) !important;
+  border-color: var(--cv-btn-danger-bg) !important;
+}
+
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]):hover {
+  background-color: var(--cv-btn-danger-hover) !important;
+  color: var(--cv-btn-danger-text) !important;
+}
+
+html[data-theme="light"] :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]) *,
+.light :is(button, a, [role="button"]):is(.btn-danger, .bg-red-500, .bg-red-600, .bg-red-700, .bg-rose-500, .bg-rose-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\], .bg-\[\#C94343\]):not(:disabled):not([aria-disabled="true"]) * {
+  color: var(--cv-btn-danger-text) !important;
+}
+
+/* Dark Overlay & Accent Buttons Maintain Pure White Text */
+html[data-theme="light"] :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600):not(:disabled):not([aria-disabled="true"]),
+.light :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600):not(:disabled):not([aria-disabled="true"]) {
   color: #FFFFFF !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]):not(:disabled):not([aria-disabled="true"]):not(:hover) :not(.text-amber-400),
-.light :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-rose-500, .bg-rose-600, .bg-emerald-600, .bg-blue-600, .bg-indigo-600, .bg-purple-500, .bg-purple-600, .bg-red-600, .bg-\[\#eb4e62\], .bg-\[\#d63e51\]):not(:disabled):not([aria-disabled="true"]):not(:hover) :not(.text-amber-400) {
+html[data-theme="light"] :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600):not(:disabled):not([aria-disabled="true"]) :not(.text-amber-400),
+.light :is(button, a):is(.bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-blue-600, .bg-\[\#0284C7\], .bg-indigo-600, .bg-purple-500, .bg-purple-600):not(:disabled):not([aria-disabled="true"]) :not(.text-amber-400) {
   color: #FFFFFF !important;
 }
 
-/* Hover-to-Gold & Hover-to-Accent Interactive Buttons */
-html[data-theme="light"] :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(:disabled):not([aria-disabled="true"]):hover,
-.light :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(:disabled):not([aria-disabled="true"]):hover {
+/* Hover-to-Gold & Hover-to-Accent Interactive Buttons (excludes Navy/Dark/Success/Danger buttons) */
+html[data-theme="light"] :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(.btn-navy):not(.btn-dark):not(.btn-success):not(.btn-danger):not(:disabled):not([aria-disabled="true"]):hover,
+.light :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(.btn-navy):not(.btn-dark):not(.btn-success):not(.btn-danger):not(:disabled):not([aria-disabled="true"]):hover {
   background-color: var(--cv-btn-primary-hover) !important;
   color: var(--cv-btn-primary-text) !important;
   border-color: transparent !important;
 }
 
-html[data-theme="light"] :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(:disabled):not([aria-disabled="true"]):hover *,
-.light :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(:disabled):not([aria-disabled="true"]):hover * {
+html[data-theme="light"] :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(.btn-navy):not(.btn-dark):not(.btn-success):not(.btn-danger):not(:disabled):not([aria-disabled="true"]):hover *,
+.light :is(button, a):is(.hover\:bg-gold, .hover\:bg-\[\#D4AF37\], .hover\:bg-\[\#D9B43B\]):not(.btn-navy):not(.btn-dark):not(.btn-success):not(.btn-danger):not(:disabled):not([aria-disabled="true"]):hover * {
   color: var(--cv-btn-primary-text) !important;
 }
 

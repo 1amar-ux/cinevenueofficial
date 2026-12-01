@@ -623,7 +623,7 @@ export default function Home({
           <button
             type="button"
             onClick={() => navigate("/services")}
-            className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE3ED] bg-white hover:bg-[#F3F6FA] px-5 text-xs font-bold uppercase tracking-[0.16em] text-[#24324A] dark:bg-transparent dark:border-2 dark:border-[#D4AF37] dark:text-[#D4AF37] transition dark:hover:bg-[#D4AF37] dark:hover:text-black shadow-xs dark:shadow-none"
+            className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE3ED] bg-white hover:bg-[#F3F6FA] px-5 text-xs font-bold uppercase tracking-[0.16em] text-[#19283D] dark:bg-transparent dark:border-2 dark:border-[#D4AF37] dark:text-[#D4AF37] transition dark:hover:bg-[#D4AF37] dark:hover:text-black shadow-xs dark:shadow-none"
           >
             View All Services
             <ArrowRight className="h-4 w-4" aria-hidden="true" />

@@ -65,7 +65,7 @@ export default function EventsNavbar() {
             
             <Link
               to="/"
-              className="px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#24324A] dark:text-text-secondary dark:hover:text-white border border-[#DCE3ED] dark:border-white/10 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-transparent dark:hover:bg-white/5 transition-all whitespace-nowrap"
+              className="px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#19283D] dark:text-text-secondary dark:hover:text-white border border-[#DCE3ED] dark:border-white/10 rounded-full bg-white hover:bg-[#F3F6FA] dark:bg-transparent dark:hover:bg-white/5 transition-all whitespace-nowrap"
             >
               Back to Movies
             </Link>
