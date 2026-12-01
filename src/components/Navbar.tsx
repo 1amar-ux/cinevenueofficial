@@ -334,11 +334,11 @@ export default function Navbar({
           <button
             type="button"
             onClick={handleOpenPasses}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] active:scale-95 text-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-xs sm:shadow-sm transition-all cursor-pointer shrink-0"
+            className="btn-navy flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[#19283D] dark:border-gold bg-[#19283D] hover:bg-[#293D57] active:scale-95 text-white dark:bg-gold dark:hover:bg-gold-light dark:text-black text-[10px] sm:text-[11px] font-bold uppercase tracking-wider shadow-xs sm:shadow-sm transition-all cursor-pointer shrink-0"
             title="My Bookings & Event Passes"
             aria-label="My Passes"
           >
-            <Ticket className="w-3.5 h-3.5 text-[#19283D] dark:text-black shrink-0" />
+            <Ticket className="w-3.5 h-3.5 text-white dark:text-black shrink-0" />
             <span className="hidden xs:inline sm:inline">My Passes</span>
           </button>
 
@@ -414,7 +414,7 @@ export default function Navbar({
                   if (onOpenAuth) onOpenAuth("signup");
                   else window.location.href = "/register";
                 }}
-                className="hidden md:inline-flex rounded-full bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] px-3 py-1.5 text-xs text-[#19283D] font-extrabold border border-transparent dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="btn-navy hidden md:inline-flex rounded-full bg-[#19283D] hover:bg-[#293D57] px-3 py-1.5 text-xs text-white font-bold border border-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 Sign Up
               </button>
@@ -449,8 +449,8 @@ export default function Navbar({
               }}
               className="flex items-center gap-2 p-2.5 rounded-xl bg-[#FAF3E6] dark:bg-gold/15 border border-[#E5DED1] dark:border-gold/30 text-left cursor-pointer hover:bg-[#EBE5DA] dark:hover:bg-gold/25 transition-all"
             >
-              <div className="w-7 h-7 rounded-lg bg-[#D9B43B] text-[#19283D] dark:bg-gold dark:text-black flex items-center justify-center shrink-0 shadow-xs">
-                <Ticket className="w-4 h-4 text-[#19283D] dark:text-black" />
+              <div className="w-7 h-7 rounded-lg bg-[#19283D] text-white dark:bg-gold dark:text-black flex items-center justify-center shrink-0 shadow-xs">
+                <Ticket className="w-4 h-4 text-white dark:text-black" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-black text-[#24344B] dark:text-amber-200 leading-tight truncate">My Passes</div>
@@ -745,7 +745,7 @@ export default function Navbar({
                     if (onOpenAuth) onOpenAuth("signup"); 
                     else window.location.href = "/register"; 
                   }}
-                  className="flex-1 rounded-xl bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] py-2.5 text-center text-xs font-black text-[#19283D] border border-transparent dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-md transition-all cursor-pointer"
+                  className="btn-navy flex-1 rounded-xl bg-[#19283D] hover:bg-[#293D57] py-2.5 text-center text-xs font-bold text-white border border-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black dark:border-gold shadow-md transition-all cursor-pointer"
                 >
                   Sign Up
                 </button>

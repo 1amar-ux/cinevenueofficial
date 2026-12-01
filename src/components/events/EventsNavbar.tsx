@@ -53,10 +53,10 @@ export default function EventsNavbar() {
             {/* Quick My Passes Pill */}
             <Link
               to="/events/my-passes"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-gold dark:hover:bg-gold-light dark:text-black text-xs font-black uppercase tracking-wider shadow-xs transition-all"
+              className="btn-navy flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#19283D] dark:border-gold bg-[#19283D] hover:bg-[#293D57] text-white dark:bg-gold dark:hover:bg-gold-light dark:text-black text-xs font-bold uppercase tracking-wider shadow-xs transition-all"
               title="My Event Passes"
             >
-              <Ticket className="w-3.5 h-3.5 text-[#19283D] dark:text-black" />
+              <Ticket className="w-3.5 h-3.5 text-white dark:text-black" />
               <span>My Passes</span>
             </Link>
 
@@ -75,10 +75,10 @@ export default function EventsNavbar() {
             {/* Quick Passes on Mobile */}
             <Link
               to="/events/my-passes"
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-transparent dark:border-gold bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] dark:bg-gold dark:text-black text-[10px] font-black uppercase tracking-wider shadow-xs"
+              className="btn-navy flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#19283D] dark:border-gold bg-[#19283D] hover:bg-[#293D57] text-white dark:bg-gold dark:text-black text-[10px] font-bold uppercase tracking-wider shadow-xs"
               title="My Event Passes"
             >
-              <Ticket className="w-3 h-3 text-[#19283D] dark:text-black" />
+              <Ticket className="w-3 h-3 text-white dark:text-black" />
               <span>Passes</span>
             </Link>
 
