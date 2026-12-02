@@ -22,10 +22,10 @@ class AppColors {
   static const Color darkBackground = Color(0xFF0A0A0B);
   static const Color darkSurface = Color(0xFF141418);
   static const Color successGreen = Color(0xFF10B981);
-  static const Color seatAvailable = Color(0xFFE2E8F0);
-  static const Color seatSelected = Color(0xFF4F8CFF);
-  static const Color seatBooked = Color(0xFF94A3B8);
-  static const Color seatVip = Color(0xFFFFD966);
+  static const Color seatAvailable = Color(0xFFFFFFFF);
+  static const Color seatSelected = Color(0xFFE5A93C);
+  static const Color seatBooked = Color(0xFF181822);
+  static const Color seatVip = Color(0xFFFFFFFF);
 }
 
 class AppTheme {

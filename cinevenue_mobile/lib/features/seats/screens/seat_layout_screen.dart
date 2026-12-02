@@ -276,10 +276,9 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          _buildLegendItem('Available', AppColors.seatAvailable, false),
+                          _buildLegendItem('Available', AppColors.seatAvailable, true),
                           _buildLegendItem('Selected', AppColors.seatSelected, false),
-                          _buildLegendItem('Booked', AppColors.seatBooked, false),
-                          _buildLegendItem('VIP', AppColors.seatVip, false),
+                          _buildLegendItem('Booked', AppColors.seatBooked, false, isBooked: true),
                         ],
                       ),
                     ),
@@ -319,13 +318,12 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                                     // Seats in Row
                                     ...rowSeats.map((seat) {
                                       final isSelected = _selectedSeatIds.contains(seat.id);
+                                      final isBooked = seat.status == SeatStatus.booked || seat.status == SeatStatus.locked;
                                       Color color = AppColors.seatAvailable;
                                       if (isSelected) {
                                         color = AppColors.seatSelected;
-                                      } else if (seat.status == SeatStatus.booked || seat.status == SeatStatus.locked) {
+                                      } else if (isBooked) {
                                         color = AppColors.seatBooked;
-                                      } else if (seat.status == SeatStatus.vip || seat.category.contains('VIP')) {
-                                        color = AppColors.seatVip;
                                       }
 
                                       return GestureDetector(
@@ -338,19 +336,23 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                                             color: color,
                                             borderRadius: BorderRadius.circular(6),
                                             border: Border.all(
-                                              color: isSelected ? AppColors.primaryBlue : Colors.transparent,
+                                              color: isSelected
+                                                  ? const Color(0xFFFFDF70)
+                                                  : (isBooked ? Colors.white24 : AppColors.border),
                                               width: 1.5,
                                             ),
                                           ),
                                           child: Center(
-                                            child: Text(
-                                              '${seat.number}',
-                                              style: TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w700,
-                                                color: isSelected ? Colors.white : AppColors.textMain,
-                                              ),
-                                            ),
+                                            child: isBooked
+                                                ? const Icon(Icons.close, size: 12, color: Colors.white54)
+                                                : Text(
+                                                    '${seat.number}',
+                                                    style: TextStyle(
+                                                      fontSize: 9,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: isSelected ? const Color(0xFF0B0B0F) : AppColors.textMain,
+                                                    ),
+                                                  ),
                                           ),
                                         ),
                                       );
@@ -424,7 +426,8 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
     );
   }
 
-  Widget _buildLegendItem(String label, Color color, bool isBorderOnly) {
+  Widget _buildLegendItem(String label, Color color, bool isBorderOnly,
+      {bool isBooked = false}) {
     return Row(
       children: [
         Container(
@@ -433,10 +436,22 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(4),
+            border: isBorderOnly
+                ? Border.all(color: AppColors.border, width: 1.5)
+                : (isBooked ? Border.all(color: Colors.white24) : null),
           ),
+          child: isBooked
+              ? const Center(
+                  child: Icon(Icons.close, size: 10, color: Colors.white54),
+                )
+              : null,
         ),
         const SizedBox(width: 6),
-        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+        Text(label,
+            style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w500)),
       ],
     );
   }

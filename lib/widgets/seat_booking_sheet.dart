@@ -21,9 +21,23 @@ class SeatBookingSheet extends StatefulWidget {
 }
 
 class _SeatBookingSheetState extends State<SeatBookingSheet> {
-  final Set<String> _selectedSeats = {'A4', 'A5'};
+  final Set<String> _selectedSeats = {};
   final Set<String> _bookedSeats = {'A1', 'B5', 'C3', 'D7', 'E2'};
   bool _useCineCoins = false;
+
+  int _selectedDateIndex = 0;
+  int _selectedTheatreIndex = 0;
+  int _selectedTimeIndex = 1;
+
+  static const List<String> _dates = ['TODAY', 'TOMORROW', 'FRI, 4 DEC'];
+  static const List<String> _times = ['10:30 AM', '02:15 PM', '06:45 PM', '10:15 PM'];
+  late final List<String> _theatres = [
+    widget.movie.theatreName.isNotEmpty
+        ? widget.movie.theatreName
+        : 'Grand Palais CineVenue',
+    'Cinemax Screen 1 - IMAX',
+    'Obsidian Luxe 4DX',
+  ];
 
   int _calculateSeatPrice(String seat) {
     final row = seat[0];
@@ -66,13 +80,13 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
     final bookingTicket = BookingTicketItem(
       bookingId: 'CV-${10000 + _selectedSeats.length * 37}',
       movieTitle: widget.movie.title,
-      theaterName: 'Grand Palais CineVenue',
+      theaterName: _theatres[_selectedTheatreIndex],
       hallName: 'Auditorium 1 - IMAX Grand Laser',
       format: widget.movie.formats.isNotEmpty
           ? widget.movie.formats[0]
           : 'IMAX 70mm',
-      dateStr: 'TODAY, NOV 9',
-      timeStr: '08:30 PM',
+      dateStr: _dates[_selectedDateIndex],
+      timeStr: _times[_selectedTimeIndex],
       seats: _selectedSeats.toList()..sort(),
       totalAmount: _finalTotal,
       qrCodeUrl:
@@ -154,10 +168,14 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          const Text(
-                            'Grand Palais • Today 8:30 PM',
-                            style: TextStyle(
-                                color: Color(0xFF9E9EAF), fontSize: 11),
+                          Expanded(
+                            child: Text(
+                              '${_theatres[_selectedTheatreIndex]} • ${_dates[_selectedDateIndex]} ${_times[_selectedTimeIndex]}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Color(0xFF9E9EAF), fontSize: 11),
+                            ),
                           ),
                         ],
                       ),
@@ -179,6 +197,10 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Column(
                 children: [
+                  // Date, Theatre & Showtime Selection
+                  _buildShowtimeSelector(),
+                  const SizedBox(height: 12),
+
                   // Curved Screen Graphic
                   Container(
                     margin: const EdgeInsets.symmetric(vertical: 16),
@@ -232,11 +254,12 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _buildLegend(const Color(0xFF1C1C28), 'Available'),
+                      _buildLegend(Colors.white, 'Available'),
                       const SizedBox(width: 16),
                       _buildLegend(const Color(0xFFE5A93C), 'Selected'),
                       const SizedBox(width: 16),
-                      _buildLegend(const Color(0xFF333344), 'Booked'),
+                      _buildLegend(const Color(0xFF181822), 'Booked',
+                          isBooked: true),
                     ],
                   ),
 
@@ -304,7 +327,12 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
 
           // Bottom Bar with Tally & Checkout
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              16 + MediaQuery.of(context).padding.bottom,
+            ),
             decoration: const BoxDecoration(
               color: Color(0xFF14141E),
               border: Border(top: BorderSide(color: Colors.white12)),
@@ -316,7 +344,7 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${_selectedSeats.length} SEAT${_selectedSeats.length > 1 ? 'S' : ''} SELECTED',
+                      '${_selectedSeats.length} SEAT${_selectedSeats.length == 1 ? '' : 'S'} SELECTED',
                       style: const TextStyle(
                         color: Color(0xFF8E8EA0),
                         fontSize: 10,
@@ -433,12 +461,12 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
           final isSelected = _selectedSeats.contains(seatNum);
           final isBooked = _bookedSeats.contains(seatNum);
 
-          Color bgColor = const Color(0xFF1E1E2C);
-          Color textColor = Colors.white70;
+          Color bgColor = Colors.white;
+          Color textColor = const Color(0xFF0B0B0F);
 
           if (isBooked) {
-            bgColor = const Color(0xFF2C2C36);
-            textColor = Colors.white24;
+            bgColor = const Color(0xFF181822);
+            textColor = Colors.white38;
           } else if (isSelected) {
             bgColor = const Color(0xFFE5A93C);
             textColor = const Color(0xFF0B0B0F);
@@ -458,19 +486,21 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
                 border: Border.all(
                   color: isSelected
                       ? const Color(0xFFFFDF70)
-                      : (isBooked ? Colors.transparent : Colors.white12),
+                      : (isBooked ? Colors.white24 : Colors.white70),
                   width: 1,
                 ),
               ),
               child: Center(
-                child: Text(
-                  '${i + 1}',
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: isBooked
+                    ? const Icon(Icons.close, size: 13, color: Colors.white38)
+                    : Text(
+                        '${i + 1}',
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
             ),
           );
@@ -479,7 +509,59 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
     );
   }
 
-  Widget _buildLegend(Color color, String label) {
+  Widget _buildShowtimeSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildChipRow(_dates, _selectedDateIndex,
+            (i) => setState(() => _selectedDateIndex = i), bold: true),
+        const SizedBox(height: 8),
+        _buildChipRow(_theatres, _selectedTheatreIndex,
+            (i) => setState(() => _selectedTheatreIndex = i)),
+        const SizedBox(height: 8),
+        _buildChipRow(_times, _selectedTimeIndex,
+            (i) => setState(() => _selectedTimeIndex = i), bold: true),
+      ],
+    );
+  }
+
+  Widget _buildChipRow(
+    List<String> items,
+    int selectedIndex,
+    ValueChanged<int> onSelected, {
+    bool bold = false,
+  }) {
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final active = selectedIndex == index;
+          return ChoiceChip(
+            label: Text(
+              items[index],
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                color: active ? const Color(0xFF0B0B0F) : Colors.white70,
+              ),
+            ),
+            selected: active,
+            selectedColor: const Color(0xFFE5A93C),
+            backgroundColor: const Color(0xFF1C1C28),
+            side: BorderSide(
+              color: active ? const Color(0xFFE5A93C) : Colors.white12,
+            ),
+            onSelected: (_) => onSelected(index),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLegend(Color color, String label, {bool isBooked = false}) {
     return Row(
       children: [
         Container(
@@ -488,7 +570,15 @@ class _SeatBookingSheetState extends State<SeatBookingSheet> {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(4),
+            border: isBooked
+                ? Border.all(color: Colors.white24)
+                : Border.all(color: Colors.white54),
           ),
+          child: isBooked
+              ? const Center(
+                  child: Icon(Icons.close, size: 9, color: Colors.white54),
+                )
+              : null,
         ),
         const SizedBox(width: 6),
         Text(

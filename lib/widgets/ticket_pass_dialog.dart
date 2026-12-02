@@ -295,10 +295,14 @@ class TicketPassDialog extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () =>
+                        Navigator.of(context).popUntil((route) => route.isFirst),
                     child: const Text(
-                      'Done',
-                      style: TextStyle(color: Color(0xFF9E9EAF)),
+                      'Back to Home',
+                      style: TextStyle(
+                        color: Color(0xFFE5A93C),
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],

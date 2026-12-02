@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+<meta http-equiv="Pragma" content="no-cache"/>
+<meta http-equiv="Expires" content="0"/>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1.0" name="viewport"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+<!-- STITCH_THREEJS_START:ANIMATION_4 class="fixed inset-0 w-full h-full bg-transparent" -->
+<div class="fixed inset-0 w-full h-full bg-transparent" style="display:block;">
+<script src="https://ajax.googleapis.com/ajax/libs/threejs/r125/three.min.js"></script>
+<div id="threejs-container-ANIMATION_4" style="width:100%;height:100%"></div>
+<script>
+(function() {
+  const container = document.getElementById('threejs-container-ANIMATION_4');
+  const devicePixelRatio = window.devicePixelRatio || 1;
+  // ============================================================================
+// CINEVENUE FLUTTER ARCHITECTURE & ENTERPRISE CODEBASE PACKAGE
+// Target: Flutter 3.13+ / Dart 3.0+ (Sound Null Safety)
+// Design Tokens: Obsidian Black (#0B0B0F), Slate Container (#14141E / #16161E),
+//                Cinema Gold (#E5A93C), Foil Gold (#FFDF70), Muted Silver (#8E8EA0)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// FILE: lib/models/venue_models.dart
+// ----------------------------------------------------------------------------
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+
+enum SeatStatus { available, selected, booked, vipRecliner }
+enum SeatTier { obsidianVip, platinumPrime, executiveClassic }
+
+class Movie {
+  final String id;
+  final String title;
+  final String director;
+  final String posterUrl;
+  final String backdropUrl;
+  final double rating;
+  final String certification;
+  final String duration;
+  final List<String> genres;
+  final List<String> languages;
+  final List<String> formats;
+  final String synopsis;
+  final List<String> cities;
+
+  const Movie({
+    required this.id,
+    required this.title,
+    required this.director,
+    required this.posterUrl,
+    required this.backdropUrl,
+    required this.rating,
+    required this.certification,
+    required this.duration,
+    required this.genres,
+    required this.languages,
+    required this.formats,
+    required this.synopsis,
+    required this.cities,
+  });
+}
+
+class Theatre {
+  final String id;
+  final String name;
+  final String address;
+  final String city;
+  final double distanceKm;
+  final List<String> amenities;
+
+  const Theatre({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.city,
+    required this.distanceKm,
+    required this.amenities,
+  });
+}
+
+class Showtime {
+  final String id;
+  final String theatreId;
+  final String movieId;
+  final String time;
+  final String period; // Morning, Afternoon, Evening, Night
+  final String format;
+  final String status; // available, fastFilling, soldOut
+  final double basePrice;
+
+  const Showtime({
+    required this.id,
+    required this.theatreId,
+    required this.movieId,
+    required this.time,
+    required this.period,
+    required this.format,
+    required this.status,
+    required this.basePrice,
+  });
+}
+
+class Seat {
+  final String id;
+  final String row;
+  final int number;
+  final SeatTier tier;
+  final double price;
+  final bool isBooked;
+
+  const Seat({
+    required this.id,
+    required this.row,
+    required this.number,
+    required this.tier,
+    required this.price,
+    required this.isBooked,
+  });
+
+  String get label => '$row$number';
+}
+
+class EventPassTier {
+  final String id;
+  final String name;
+  final double price;
+  final String description;
+  final List<String> perks;
+
+  const EventPassTier({
+    required this.id,
+    required this.name,
+    required this.price,
+    required this.description,
+    required this.perks,
+  });
+}
+
+class EventItem {
+  final String id;
+  final String title;
+  final String category;
+  final String badge;
+  final String date;
+  final String time;
+  final String venue;
+  final String city;
+  final double startingPrice;
+  final int cineCoinsBonus;
+  final String bannerUrl;
+  final String organizer;
+  final String description;
+  final List<String> lineup;
+  final List<EventPassTier> passTiers;
+
+  const EventItem({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.badge,
+    required this.date,
+    required this.time,
+    required this.venue,
+    required this.city,
+    required this.startingPrice,
+    required this.cineCoinsBonus,
+    required this.bannerUrl,
+    required this.organizer,
+    required this.description,
+    required this.lineup,
+    required this.passTiers,
+  });
+}
+
+class BookingRequest {
+  final String movieId;
+  final String theatreId;
+  final String showtimeId;
+  final List<Seat> selectedSeats;
+  final String date;
+  final bool redeemCineCoins;
+  final String contactName;
+  final String contactEmail;
+  final String contactPhone;
+
+  const BookingRequest({
+    required this.movieId,
+    required this.theatreId,
+    required this.showtimeId,
+    required this.selectedSeats,
+    required this.date,
+    required this.redeemCineCoins,
+    required this.contactName,
+    required this.contactEmail,
+    required this.contactPhone,
+  });
+}
+
+class BookingTicket {
+  final String bookingId;
+  final String movieTitle;
+  final String theatreName;
+  final String screenAudi;
+  final String date;
+  final String showtime;
+  final String format;
+  final List<String> seatNumbers;
+  final double totalAmount;
+  final String paymentMode;
+  final String qrCodeUrl;
+  final DateTime issuedAt;
+
+  const BookingTicket({
+    required this.bookingId,
+    required this.movieTitle,
+    required this.theatreName,
+    required this.screenAudi,
+    required this.date,
+    required this.showtime,
+    required this.format,
+    required this.seatNumbers,
+    required this.totalAmount,
+    required this.paymentMode,
+    required this.qrCodeUrl,
+    required this.issuedAt,
+  });
+}
+
+class ProposalRecord {
+  final String id;
+  final String title;
+  final String category;
+  final String budget;
+  final String status; // Pending, Under Directorate Review, Approved
+  final String submissionDate;
+
+  const ProposalRecord({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.budget,
+    required this.status,
+    required this.submissionDate,
+  });
+}
+
+// ----------------------------------------------------------------------------
+// FILE: lib/data/mock_venue_repository.dart
+// ----------------------------------------------------------------------------
+abstract class VenueRepository {
+  Future<List<Movie>> getMovies({String? city, String? date, String? format, String? query});
+  Future<List<Theatre>> getTheatres({String? city, String? movieId, String? date});
+  Future<List<Showtime>> getShowtimes({required String theatreId, required String movieId, String? date});
+  Future<List<Seat>> getSeatMatrix({required String showtimeId});
+  Future<List<EventItem>> getEvents({String? city, String? category});
+  Future<Movie?> getMovieDetails(String id);
+  Future<BookingTicket> confirmBooking({required BookingRequest request});
+  List<String> getAvailableCities();
+}
+
+class MockVenueRepository implements VenueRepository {
+  static final MockVenueRepository _instance = MockVenueRepository._internal();
+  factory MockVenueRepository() => _instance;
+  MockVenueRepository._internal();
+
+  @override
+  List<String> getAvailableCities() => [
+    'Guntur',
+    'Hyderabad',
+    'Bengaluru',
+    'Mumbai',
+    'Delhi',
+    'Vijayawada',
+  ];
+
+  static const List<Movie> _allMovies = [
+    Movie(
+      id: 'mov-1',
+      title: 'Interstellar: 10th Anniversary IMAX',
+      director: 'Christopher Nolan',
+      posterUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=800&auto=format&fit=crop&q=80',
+      backdropUrl: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200&auto=format&fit=crop&q=80',
+      rating: 9.8,
+      certification: 'UA 16+',
+      duration: '2h 49m',
+      genres: ['Sci-Fi', 'Adventure', 'Drama'],
+      languages: ['English', 'Telugu', 'Hindi'],
+      formats: ['IMAX 70mm', 'Dolby Atmos', '4DX'],
+      synopsis: 'A team of explorers travel through a wormhole in space in an attempt to ensure humanity's survival as Earth faces catastrophic ecological collapse.',
+      cities: ['Guntur', 'Hyderabad', 'Bengaluru', 'Mumbai', 'Delhi', 'Vijayawada'],
+    ),
+    Movie(
+      id: 'mov-2',
+      title: 'Dune: Part Two Experience',
+      director: 'Denis Villeneuve',
+      posterUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80',
+      backdropUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200&auto=format&fit=crop&q=80',
+      rating: 9.5,
+      certification: 'UA 16+',
+      duration: '2h 46m',
+      genres: ['Sci-Fi', 'Action', 'Epic'],
+      languages: ['English', 'Hindi', 'Telugu'],
+      formats: ['IMAX 70mm', 'Dolby Atmos', '3D Gold Class'],
+      synopsis: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his noble family.',
+      cities: ['Guntur', 'Hyderabad', 'Bengaluru', 'Mumbai'],
+    ),
+    Movie(
+      id: 'mov-3',
+      title: 'Oppenheimer (Director's Master)',
+      director: 'Christopher Nolan',
+      posterUrl: 'https://images.unsplash.com/photo-1440404653325-ab127d49abc1?w=800&auto=format&fit=crop&q=80',
+      backdropUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?w=1200&auto=format&fit=crop&q=80',
+      rating: 9.3,
+      certification: 'A 18+',
+      duration: '3h 00m',
+      genres: ['Biography', 'Drama', 'History'],
+      languages: ['English', 'Hindi'],
+      formats: ['IMAX 70mm', 'Dolby Atmos'],
+      synopsis: 'The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.',
+      cities: ['Guntur', 'Hyderabad', 'Mumbai', 'Delhi'],
+    ),
+    Movie(
+      id: 'mov-4',
+      title: 'Kalki 2898 AD: Extended IMAX',
+      director: 'Nag Ashwin',
+      posterUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=800&auto=format&fit=crop&q=80',
+      backdropUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80',
+      rating: 9.1,
+      certification: 'UA 13+',
+      duration: '3h 01m',
+      genres: ['Sci-Fi', 'Mythology', 'Action'],
+      languages: ['Telugu', 'Hindi', 'Tamil', 'English'],
+      formats: ['IMAX 3D', 'Dolby Atmos', '4DX'],
+      synopsis: 'In a post-apocalyptic future city of Kasi, an ancient avatar of Vishnu is set to descend to protect humanity from dark despotic forces.',
+      cities: ['Guntur', 'Vijayawada', 'Hyderabad', 'Bengaluru'],
+    ),
+  ];
+
+  static const Map<String, List<Theatre>> _theatresByCity = {
+    'Guntur': [
+      Theatre(
+        id: 'th-gnt-1',
+        name: 'Cinemax Screen 1 (Ring Road)',
+        address: 'Collectorate Junction, Ring Road, Guntur',
+        city: 'Guntur',
+        distanceKm: 1.2,
+        amenities: ['4K Laser Projection', 'Dolby Atmos 7.1', 'Motorized Recliners', 'Gourmet Dine-In'],
+      ),
+      Theatre(
+        id: 'th-gnt-2',
+        name: 'CineLuxe Platinum Audi (Arundelpet)',
+        address: 'Old Club Road, Arundelpet 4th Lane, Guntur',
+        city: 'Guntur',
+        distanceKm: 2.4,
+        amenities: ['IMAX Laser', 'Dolby Atmos', 'Obsidian Lounge', 'In-Seat Butler'],
+      ),
+      Theatre(
+        id: 'th-gnt-3',
+        name: 'Miraj Cinemas (Brodipet)',
+        address: 'Main Commercial Spine, Brodipet, Guntur',
+        city: 'Guntur',
+        distanceKm: 3.1,
+        amenities: ['Barco 4K', 'Plush Club Seating', 'Zero Wait Concessions'],
+      ),
+    ],
+    'Hyderabad': [
+      Theatre(
+        id: 'th-hyd-1',
+        name: 'Prasads IMAX Large Format Screen',
+        address: 'NTR Gardens, Necklace Road, Hyderabad',
+        city: 'Hyderabad',
+        distanceKm: 4.5,
+        amenities: ['Dual 4K Laser IMAX', '12-Channel Immersive Sound', 'Luxury Lounge'],
+      ),
+      Theatre(
+        id: 'th-hyd-2',
+        name: 'CineVenue Luxe PVR (Banjara Hills)',
+        address: 'Road No. 1, Banjara Hills, Hyderabad',
+        city: 'Hyderabad',
+        distanceKm: 6.8,
+        amenities: ['Full Recliners', 'Chef Crafted Menu', 'Valet Parking'],
+      ),
+    ],
+  };
+
+  @override
+  Future<List<Movie>> getMovies({String? city, String? date, String? format, String? query}) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    var results = _allMovies.where((m) {
+      if (city != null && !m.cities.contains(city)) return false;
+      if (format != null && format != 'All' && !m.formats.any((f) => f.contains(format))) return false;
+      if (query != null && query.isNotEmpty) {
+        final q = query.toLowerCase();
+        final matchTitle = m.title.toLowerCase().contains(q);
+        final matchDirector = m.director.toLowerCase().contains(q);
+        final matchGenre = m.genres.any((g) => g.toLowerCase().contains(q));
+        if (!matchTitle && !matchDirector && !matchGenre) return false;
+      }
+      return true;
+    }).toList();
+    return results;
+  }
+
+  @override
+  Future<List<Theatre>> getTheatres({String? city, String? movieId, String? date}) async {
+    await Future.delayed(const Duration(milliseconds: 250));
+    final targetCity = city ?? 'Guntur';
+    return _theatresByCity[targetCity] ?? _theatresByCity['Guntur']!;
+  }
+
+  @override
+  Future<List<Showtime>> getShowtimes({required String theatreId, required String movieId, String? date}) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return [
+      Showtime(
+        id: 'st-1',
+        theatreId: theatreId,
+        movieId: movieId,
+        time: '10:30 AM',
+        period: 'Morning',
+        format: 'IMAX Laser 70mm',
+        status: 'available',
+        basePrice: 480.0,
+      ),
+      Showtime(
+        id: 'st-2',
+        theatreId: theatreId,
+        movieId: movieId,
+        time: '02:15 PM',
+        period: 'Afternoon',
+        format: 'Dolby Atmos 7.1',
+        status: 'fastFilling',
+        basePrice: 380.0,
+      ),
+      Showtime(
+        id: 'st-3',
+        theatreId: theatreId,
+        movieId: movieId,
+        time: '06:45 PM',
+        period: 'Evening',
+        format: 'IMAX Laser 70mm',
+        status: 'fastFilling',
+        basePrice: 480.0,
+      ),
+      Showtime(
+        id: 'st-4',
+        theatreId: theatreId,
+        movieId: movieId,
+        time: '10:15 PM',
+        period: 'Night',
+        format: 'Obsidian Recliner Late',
+        status: 'available',
+        basePrice: 520.0,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<Seat>> getSeatMatrix({required String showtimeId}) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final List<Seat> matrix = [];
+    final List<String> rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K'];
+    final random = math.Random(showtimeId.hashCode);
+
+    for (final r in rows) {
+      SeatTier tier = SeatTier.executiveClassic;
+      double price = 220.0;
+      if (r == 'A' || r == 'B') {
+        tier = SeatTier.obsidianVip;
+        price = 480.0;
+      } else if (['C', 'D', 'E', 'F'].contains(r)) {
+        tier = SeatTier.platinumPrime;
+        price = 350.0;
+      }
+
+      for (int num = 1; num <= 10; num++) {
+        // Mock booked seats realistically
+        bool isBooked = random.nextDouble() < 0.28;
+        matrix.add(Seat(
+          id: '$r$num',
+          row: r,
+          number: num,
+          tier: tier,
+          price: price,
+          isBooked: isBooked,
+        ));
+      }
+    }
+    return matrix;
+  }
+
+  static const List<EventItem> _allEvents = [
+    EventItem(
+      id: 'ev-1',
+      title: 'A.R. Rahman Live Symphony & Cinematic Orchestra',
+      category: 'Symphony Concerts',
+      badge: 'Exclusive VIP Passes',
+      date: 'Dec 14, 2025',
+      time: '07:30 PM IST',
+      venue: 'Guntur International Stadium Grounds',
+      city: 'Guntur',
+      startingPrice: 1499.0,
+      cineCoinsBonus: 350,
+      bannerUrl: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=1200&auto=format&fit=crop&q=80',
+      organizer: 'CineVenue Live Productions & Hamsa Arts',
+      description: 'An ethereal multi-sensory symphony performance featuring 85 classical live musicians, 4K holographic visualizer arrays, and legendary maestro A.R. Rahman conducting his iconic cinematic scores.',
+      lineup: ['A.R. Rahman', 'Budapest Symphony String Ensemble', 'Haricharan', 'Jonita Gandhi'],
+      passTiers: [
+        EventPassTier(
+          id: 'tier-ga',
+          name: 'General Admission Tier',
+          price: 1499.0,
+          description: 'Access to main arena standing & unreserved zone with surround acoustic delay towers.',
+          perks: ['Arena entry', 'Free eco wristband', 'Commemorative booklet'],
+        ),
+        EventPassTier(
+          id: 'tier-vip',
+          name: 'Obsidian VIP Lounge Pass',
+          price: 2999.0,
+          description: 'Elevated luxury deck with private bar, separate security lane, and cushioned seating.',
+          perks: ['Elevated deck access', 'Dedicated valet pass', 'Welcome champagne / mocktail', 'Express bar access'],
+        ),
+        EventPassTier(
+          id: 'tier-fanpit',
+          name: 'Maestro Fan Pit & Backstage Laminate',
+          price: 4999.0,
+          description: 'Front-row stage pit zone, exclusive collectible lanyard, and after-show green room meet.',
+          perks: ['Front row barrier zone', 'Exclusive merchandise pack', 'Backstage pass laminate', 'Meet & greet chance'],
+        ),
+      ],
+    ),
+    EventItem(
+      id: 'ev-2',
+      title: 'Retro Film & 5-Course Obsidian Dine',
+      category: 'Dining Experiences',
+      badge: '5-Course Dining',
+      date: 'Nov 30, 2025',
+      time: '08:00 PM IST',
+      venue: 'CineLuxe Platinum Obsidian Lounge, Guntur',
+      city: 'Guntur',
+      startingPrice: 2499.0,
+      cineCoinsBonus: 200,
+      bannerUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200&auto=format&fit=crop&q=80',
+      organizer: 'Gourmet CineVenue Culinary Guild',
+      description: 'A curated 35mm celluloid screening of Casablanca paired with a synchronized 5-course European gastronomic tasting menu prepared tableside by Michelin-star guest chefs.',
+      lineup: ['Chef Alessandro Rossi', 'Live Jazz Quartet', 'Sommelier Selection'],
+      passTiers: [
+        EventPassTier(
+          id: 'tier-dine',
+          name: 'Tasting Table for One',
+          price: 2499.0,
+          description: 'Includes 5-course meal, movie entry, and paired vintage non-alcoholic infusions.',
+          perks: ['Reserved lounge recliner', '5-Course pairing', 'Obsidian souvenir menu'],
+        ),
+      ],
+    ),
+  ];
+
+  @override
+  Future<List<EventItem>> getEvents({String? city, String? category}) async {
+    await Future.delayed(const Duration(milliseconds: 250));
+    final targetCity = city ?? 'Guntur';
+    return _allEvents.where((e) {
+      if (e.city != targetCity) return false;
+      if (category != null && category != 'All Events' && e.category != category) return false;
+      return true;
+    }).toList();
+  }
+
+  @override
+  Future<Movie?> getMovieDetails(String id) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    try {
+      return _allMovies.firstWhere((m) => m.id == id);
+    } catch (_) {
+      return _allMovies.first;
+    }
+  }
+
+  @override
+  Future<BookingTicket> confirmBooking({required BookingRequest request}) async {
+    await Future.delayed(const Duration(milliseconds: 600));
+    final bookingCode = 'CV-${(100000 + math.Random().nextInt(900000))}';
+    final movie = _allMovies.firstWhere((m) => m.id == request.movieId, orElse: () => _allMovies.first);
+    final theatre = _theatresByCity['Guntur']!.firstWhere((t) => t.id == request.theatreId, orElse: () => _theatresByCity['Guntur']!.first);
+
+    double total = request.selectedSeats.fold(0.0, (acc, s) => acc + s.price);
+    double convenienceFee = 68.0;
+    double gst = convenienceFee * 0.18;
+    double discount = request.redeemCineCoins ? 100.0 : 0.0;
+    double finalAmount = (total + convenienceFee + gst - discount) + 2.0;
+
+    return BookingTicket(
+      bookingId: bookingCode,
+      movieTitle: movie.title,
+      theatreName: theatre.name,
+      screenAudi: 'Audi 01 (IMAX Laser)',
+      date: request.date,
+      showtime: '06:45 PM',
+      format: 'IMAX 70mm Laser',
+      seatNumbers: request.selectedSeats.map((s) => s.label).toList(),
+      totalAmount: finalAmount,
+      paymentMode: 'UPI Instant Pay',
+      qrCodeUrl: 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=CINEVENUE-PASS-$bookingCode-SEATS-${request.selectedSeats.map((s)=>s.label).join(",")}',
+      issuedAt: DateTime.now(),
+    );
+  }
+}
+
+})();
+</script>
+</div>
+<!-- STITCH_THREEJS_END:ANIMATION_4 -->
+</body>
+</html>

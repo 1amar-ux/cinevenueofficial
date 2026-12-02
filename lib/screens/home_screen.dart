@@ -374,7 +374,8 @@ class _HomeScreenState extends State<HomeScreen> {
         // Your Tickets Shortcut Icon
         IconButton(
           onPressed: _showSampleTicket,
-          icon: const Icon(Icons.calendar_today, color: Colors.white70, size: 20),
+          icon: const Icon(Icons.confirmation_number_outlined,
+              color: Colors.white70, size: 20),
           tooltip: 'Your Tickets',
         ),
         const SizedBox(width: 4),

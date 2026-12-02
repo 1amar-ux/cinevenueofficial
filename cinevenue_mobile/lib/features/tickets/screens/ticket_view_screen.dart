@@ -25,8 +25,10 @@ class TicketViewScreen extends StatelessWidget {
           onPressed: onDone,
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
         child: Column(
           children: [
             // Ticket Container
@@ -212,6 +214,7 @@ class TicketViewScreen extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
