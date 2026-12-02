@@ -5,9 +5,13 @@ import apiClient from "../services/apiClient";
 
 export interface GlassyOtpVerificationProps {
   identifier: string; // Phone number or email
-  onSuccess: (data: { verified: boolean; identifier: string }) => void;
+  onSuccess: (data: { verified: boolean; identifier: string; otpVerificationToken?: string }) => void;
   onCancel?: () => void;
   type?: "VERIFY_ACCOUNT" | "LOGIN" | "SIGNUP" | "RESET_PASSWORD";
+  challengeToken?: string;
+  email?: string;
+  mobile?: string;
+  name?: string;
   initialDevCode?: string; // Pre-filled in test/dev environments
   apiBaseUrl?: string;
   title?: string;
@@ -22,6 +26,10 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
   onSuccess,
   onCancel,
   type = "VERIFY_ACCOUNT",
+  challengeToken = "",
+  email,
+  mobile,
+  name,
   initialDevCode = "",
   apiBaseUrl = "/api/v1",
   title = "Secure Verification",
@@ -41,6 +49,7 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
   const [resendCooldown, setResendCooldown] = useState(30);
   const [isResending, setIsResending] = useState(false);
   const [devCode, setDevCode] = useState<string>(initialDevCode);
+  const [activeChallengeToken, setActiveChallengeToken] = useState<string>(challengeToken);
 
   const inputRefs = [
     useRef<HTMLInputElement>(null),
@@ -137,8 +146,14 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
       const response = await apiClient.post("/auth/send-otp", {
         identifier,
         type,
+        ...(email ? { email } : {}),
+        ...(mobile ? { mobile } : {}),
+        ...(name ? { name } : {}),
       });
 
+      if (response.data?.challengeToken) {
+        setActiveChallengeToken(response.data.challengeToken);
+      }
       if (response.data?.code) {
         setDevCode(response.data.code);
       }
@@ -147,7 +162,7 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
       setDigits(["", "", "", ""]);
       inputRefs[0]?.current?.focus();
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.response?.data?.error?.message || err.message;
+      const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
       setErrorMessage(msg || "Failed to resend code. Please try again.");
     } finally {
       setIsResending(false);
@@ -169,7 +184,10 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
       const response = await apiClient.post("/auth/verify-otp", {
         identifier,
         otp: code,
+        ...(activeChallengeToken ? { challengeToken: activeChallengeToken } : {}),
       });
+
+      const verifiedToken = response.data?.otpVerificationToken || response.data?.verificationToken;
 
       if (response.data?.verified || response.data?.success) {
         // Step 1: Detach and Orbit
@@ -192,14 +210,14 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
 
         // Step 5: Notify parent after celebration
         setTimeout(() => {
-          onSuccess({ verified: true, identifier });
+          onSuccess({ verified: true, identifier, otpVerificationToken: verifiedToken });
         }, 3400);
       } else {
         throw new Error(response.data?.message || "Verification could not be confirmed.");
       }
     } catch (err: any) {
       setPhase("input");
-      const msg = err.response?.data?.message || err.response?.data?.error?.message || err.message;
+      const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
       setErrorMessage(msg || "Invalid code. Please check your OTP and try again.");
       inputRefs[0]?.current?.focus();
     }
@@ -234,7 +252,7 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
   };
 
   const cardContent = (
-    <div className="relative w-full max-w-[420px] rounded-3xl p-7 md:p-8 overflow-hidden bg-[#0c0c10]/80 backdrop-blur-2xl border border-amber-500/30 shadow-[0_20px_60px_rgba(0,0,0,0.85),inset_0_1px_2px_rgba(255,215,0,0.25)] text-white select-none">
+    <div className="relative w-full max-w-[420px] rounded-3xl p-7 md:p-8 overflow-hidden bg-black/90 keep-dark backdrop-blur-2xl border border-amber-500/30 shadow-[0_20px_60px_rgba(0,0,0,0.85),inset_0_1px_2px_rgba(255,215,0,0.25)] text-white keep-white select-none">
       {/* Cinematic Ambient Lighting - Gold & Bronze Glows */}
       <div className="pointer-events-none absolute -top-24 -left-24 w-56 h-56 rounded-full bg-gradient-to-br from-amber-500/20 via-yellow-600/10 to-transparent blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -right-24 w-56 h-56 rounded-full bg-gradient-to-tl from-amber-700/25 via-amber-900/10 to-transparent blur-3xl" />
@@ -258,19 +276,19 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/15 via-yellow-500/10 to-amber-700/15 border border-amber-500/30 mb-3.5 shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-          <span className="text-[10px] font-mono tracking-widest uppercase font-bold text-amber-300/90">
+          <span className="text-[10px] font-mono tracking-widest uppercase font-bold text-amber-300/90 keep-yellow">
             Cinevenue VIP Security
           </span>
         </div>
 
-        <h2 className="text-xl md:text-2xl font-bold tracking-tight bg-gradient-to-b from-white via-amber-100 to-amber-300/80 bg-clip-text text-transparent">
+        <h2 className="text-xl md:text-2xl font-bold tracking-tight text-white keep-white">
           {title}
         </h2>
-        <p className="text-xs text-white/60 mt-1 max-w-[280px]">
+        <p className="text-xs text-white/75 keep-white mt-1 max-w-[280px]">
           {subtitle || (
             <>
               Enter the 4-digit passkey dispatched to{" "}
-              <strong className="text-amber-300 font-mono font-medium">{displayIdentifier}</strong>
+              <strong className="text-amber-300 keep-yellow font-mono font-medium">{displayIdentifier}</strong>
             </>
           )}
         </p>
@@ -328,10 +346,10 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
                     onChange={(e) => handleDigitChange(idx, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(idx, e)}
                     onPaste={handlePaste}
-                    className={`relative w-14 h-16 md:w-16 md:h-18 text-center font-mono text-2xl md:text-3xl font-extrabold rounded-2xl outline-none transition-all duration-200 select-all cursor-text ${
+                    className={`relative w-14 h-16 md:w-16 md:h-18 text-center font-mono text-2xl md:text-3xl font-extrabold rounded-2xl outline-none transition-all duration-200 select-all cursor-text keep-white ${
                       isFilled
-                        ? "bg-gradient-to-b from-[#1c1a24] to-[#121118] text-amber-300 border-2 border-amber-400/80 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
-                        : "bg-white/[0.04] text-white border border-white/15 hover:border-amber-500/40 focus:border-amber-400 focus:bg-[#16151e] focus:shadow-[0_0_18px_rgba(212,175,55,0.25)]"
+                        ? "bg-slate-950 text-amber-300 keep-yellow border-2 border-amber-400/80 shadow-[0_0_20px_rgba(212,175,55,0.35)]"
+                        : "bg-slate-900 text-white border border-white/25 hover:border-amber-500/50 focus:border-amber-400 focus:bg-slate-950 focus:shadow-[0_0_18px_rgba(212,175,55,0.25)]"
                     }`}
                   />
                 </div>
@@ -537,7 +555,7 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
               ? "bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 text-white shadow-emerald-500/40"
               : digits.every((d) => d)
               ? "bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-black hover:brightness-110 shadow-amber-500/30 cursor-pointer active:scale-[0.98]"
-              : "bg-white/10 text-white/40 cursor-not-allowed border border-white/5"
+              : "bg-slate-800 text-white/70 keep-white cursor-not-allowed border border-white/15"
           }`}
         >
           {phase === "verifying" ? (
@@ -565,7 +583,7 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
 
         {/* Resend OTP & Help Controls */}
         {phase === "input" && (
-          <div className="flex items-center justify-between text-xs text-white/50 pt-1">
+          <div className="flex items-center justify-between text-xs text-white/70 keep-white pt-1">
             <span>Didn't receive code?</span>
             <button
               type="button"
@@ -573,13 +591,13 @@ export const GlassyOtpVerification: React.FC<GlassyOtpVerificationProps> = ({
               onClick={handleResend}
               className={`font-medium transition cursor-pointer flex items-center gap-1.5 ${
                 resendCooldown > 0
-                  ? "text-white/40 cursor-not-allowed"
-                  : "text-amber-400 hover:text-amber-300 hover:underline"
+                  ? "text-white/50 keep-white cursor-not-allowed"
+                  : "text-amber-400 keep-yellow hover:text-amber-300 hover:underline"
               }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isResending ? "animate-spin" : ""}`} />
               {resendCooldown > 0 ? (
-                <span>Resend in <strong className="font-mono text-amber-300">{resendCooldown}s</strong></span>
+                <span>Resend in <strong className="font-mono text-amber-300 keep-yellow">{resendCooldown}s</strong></span>
               ) : (
                 <span>Resend Code</span>
               )}

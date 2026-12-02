@@ -187,6 +187,15 @@ export default function AuthCallback() {
         }
 
         const json = await res.json().catch(() => ({}));
+        const token = json.token || json.data?.tokens?.accessToken;
+        const refreshToken = json.data?.tokens?.refreshToken;
+        if (token) {
+          localStorage.setItem("cine_access_token", token);
+          localStorage.setItem("cine_auth_token", token);
+        }
+        if (refreshToken) {
+          localStorage.setItem("cine_refresh_token", refreshToken);
+        }
         const user = json.data?.user || {
           id: auth.supabaseUserId,
           email: auth.email,
@@ -205,7 +214,7 @@ export default function AuthCallback() {
           localStorage.setItem("cine_user_email", auth.email);
         }
         if (login) {
-          login(user);
+          login(user, token);
         }
         if (refreshSession) {
           refreshSession().catch(() => {});

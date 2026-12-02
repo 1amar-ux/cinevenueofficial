@@ -16,6 +16,8 @@ export interface EventPassEmailParams {
   time: string;
   tier?: string;
   totalPrice?: number | string;
+  ticketSubtotal?: number | string;
+  convenienceFee?: number | string;
   qrCodeUrl?: string;
   passUrl?: string;
   posterUrl?: string;
@@ -305,8 +307,15 @@ export async function sendPasswordResetOtpEmail(params: {
   to: string;
   otpCode: string;
   userName?: string;
+  purpose?: "SIGNUP" | "VERIFY_ACCOUNT" | "LOGIN" | "RESET_PASSWORD";
 }): Promise<{ success: boolean; message: string; liveSent: boolean }> {
-  const { to, otpCode, userName = "Valued Customer" } = params;
+  const { to, otpCode, userName = "Valued Customer", purpose = "RESET_PASSWORD" } = params;
+  const isSignupOrVerify = purpose === "SIGNUP" || purpose === "VERIFY_ACCOUNT" || purpose === "LOGIN";
+  const heading = isSignupOrVerify ? "Account Verification Code" : "Password Reset Code";
+  const intro = isSignupOrVerify
+    ? `Thank you for registering with CineVenue. Please enter the ${otpCode.length}-digit verification code below to verify your account:`
+    : `We received a request to reset the password for your CineVenue account. Please enter the ${otpCode.length}-digit verification code below on the password reset screen:`;
+  const validWindow = isSignupOrVerify ? "10 minutes" : "15 minutes";
 
   if (!to || !to.includes("@")) {
     return { success: false, message: "A valid email address is required.", liveSent: false };
@@ -324,7 +333,7 @@ export async function sendPasswordResetOtpEmail(params: {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CineVenue Password Reset Code</title>
+  <title>CineVenue ${heading}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #060608; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #FFFFFF;">
   <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #060608; padding: 30px 10px;">
@@ -339,10 +348,10 @@ export async function sendPasswordResetOtpEmail(params: {
           </tr>
           <tr>
             <td style="padding: 28px 24px; text-align: center;">
-              <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 800; color: #FFFFFF;">Password Reset Code</h2>
+              <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 800; color: #FFFFFF;">${heading}</h2>
               <p style="margin: 0 0 20px 0; font-size: 13px; color: #9CA3AF; line-height: 1.5;">
                 Hello <strong style="color: #FFFFFF;">${userName}</strong>,<br>
-                We received a request to reset the password for your CineVenue account. Please enter the 6-digit verification code below on the password reset screen:
+                ${intro}
               </p>
               
               <div style="display: inline-block; background: #08080C; border: 2px dashed #E5A93C; border-radius: 12px; padding: 16px 36px; margin: 8px 0 20px 0;">
@@ -350,7 +359,7 @@ export async function sendPasswordResetOtpEmail(params: {
               </div>
               
               <p style="margin: 0 0 16px 0; font-size: 12px; color: #E5A93C; font-weight: 600;">
-                ⏳ This code is valid for 15 minutes.
+                ⏳ This code is valid for ${validWindow}.
               </p>
               
               <p style="margin: 0; font-size: 11px; color: #6B7280; line-height: 1.4;">
@@ -371,7 +380,7 @@ export async function sendPasswordResetOtpEmail(params: {
 </html>
 `;
 
-  const text = `CineVenue Security Verification\n\nYour 6-digit password reset code is: ${otpCode}\n\nValid for 15 minutes.\nIf you did not request this, please ignore this email.`;
+  const text = `CineVenue Security Verification\n\nYour ${otpCode.length}-digit verification code is: ${otpCode}\n\nValid for ${validWindow}.\nIf you did not request this, please ignore this email.`;
 
   // 1. Try Resend API (HTTP REST — bypasses SMTP port blocking on Vercel/cloud)
   const resendKey = process.env.RESEND_API_KEY || env.RESEND_API_KEY;

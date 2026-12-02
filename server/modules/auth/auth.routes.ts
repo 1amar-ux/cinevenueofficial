@@ -4,6 +4,7 @@ import { validate } from "../../middleware/validate";
 import { authenticate } from "../../middleware/auth";
 import {
   registerSchema,
+  signupInitiateSchema,
   loginSchema,
   refreshTokenSchema,
   forgotPasswordSchema,
@@ -16,6 +17,7 @@ import {
 
 const router = Router();
 
+router.post("/signup/initiate", validate({ body: signupInitiateSchema }), authController.initiateSignup);
 router.post("/register", validate({ body: registerSchema }), authController.register);
 router.post("/login", validate({ body: loginSchema }), authController.login);
 router.get("/verify-email", authController.verifyEmail);

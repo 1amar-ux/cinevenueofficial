@@ -10,7 +10,7 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (email: string) => void;
-  initialMode?: "signin" | "signup" | "forgot" | "reset" | "otp";
+  initialMode?: "signin" | "signup" | "forgot" | "reset" | "otp" | "signup_otp";
   registeredUsers?: any;
   onRegisterUser?: any;
   superAdminEmail?: any;
@@ -21,7 +21,7 @@ interface AuthModalProps {
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode = "signin" }: AuthModalProps) {
   const { signInWithGoogle, login, refreshSession } = useContext(AuthContext);
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset" | "otp">(initialMode);
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset" | "otp" | "signup_otp">(initialMode);
   const [showPassword, setShowPassword] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -30,6 +30,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [otpIdentifier, setOtpIdentifier] = useState("");
+  const [signupChallengeToken, setSignupChallengeToken] = useState("");
+  const [signupOtpDevCode, setSignupOtpDevCode] = useState("");
 
   const [form, setForm] = useState({
     fullName: "",
@@ -121,33 +123,26 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
       setIsLoading(true);
       try {
         const cleanMobile = form.mobile.replace(/\s+/g, "");
-        const res = await apiClient.post("/auth/register", {
+        const emailLower = form.email.trim().toLowerCase();
+        const initRes = await apiClient.post("/auth/signup/initiate", {
           name: form.fullName.trim(),
-          email: form.email.trim().toLowerCase(),
+          email: emailLower,
           mobile: cleanMobile,
           password: form.password,
-        });
-        const token = res.data?.token || res.data?.data?.tokens?.accessToken;
-        if (token) {
-          localStorage.setItem("cine_access_token", token);
-          localStorage.setItem("cine_auth_token", token);
-        }
-        if (res.data?.data?.user && login) {
-          login(res.data.data.user, token);
-          setSuccessMessage("Account created successfully!");
-          onAuthSuccess(form.email.trim());
-          onClose();
-          return;
-        }
-        setSuccessMessage("Your account has been created. You can now sign in.");
-        setMode("signin");
-        setForm(prev => ({ ...prev, email: form.email.trim(), password: "", confirmPassword: "" }));
+          confirmPassword: form.confirmPassword,
+        }, { timeout: 45000 });
+
+        setSignupChallengeToken(initRes.data?.challengeToken || "");
+        setSignupOtpDevCode(initRes.data?.code || initRes.data?.devCode || "");
+        setOtpIdentifier(emailLower);
+        setSuccessMessage(initRes.data?.message || `Enter the 4-digit verification OTP sent to ${initRes.data?.destination || emailLower}.`);
+        setMode("signup_otp");
       } catch (err: any) {
-        let message = err.response?.data?.error?.message || err.response?.data?.message || err.message;
-        if (message && (message.toLowerCase().includes("internal server error") || message.includes("500"))) {
-          message = "An account with this email address or mobile number may already exist. Please try signing in.";
-        }
-        setErrorMessage(message || "Failed to create account. Please try again.");
+        const message =
+          err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          (err.message === "Network Error" ? "Unable to reach CineVenue server. Please check your internet connection." : err.message);
+        setErrorMessage(message || "Failed to initiate account verification. Please try again.");
       } finally {
         setIsLoading(false);
       }
@@ -167,7 +162,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
 
       setIsLoading(true);
       try {
-        const response = await apiClient.post("/auth/login", { identifier, password: form.password });
+        const response = await apiClient.post("/auth/login", { identifier, password: form.password }, { timeout: 35000 });
         const user = response.data?.data?.user;
         const token = response.data?.token || response.data?.data?.tokens?.accessToken;
         if (token) {
@@ -392,10 +387,16 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
             <h2 className="mt-2 text-2xl font-black text-white">
               {mode === "signin" && "Welcome back"}
               {mode === "signup" && "Create your account"}
+              {mode === "signup_otp" && "Verify Your Account"}
               {mode === "forgot" && "Forgot Password"}
               {mode === "reset" && "Verify OTP & Reset Password"}
               {mode === "otp" && "Glassy OTP Verification"}
             </h2>
+            {mode === "signup_otp" && (
+              <p className="mt-1 text-xs text-white/60">
+                Complete 4-digit OTP verification to activate your CineVenue account.
+              </p>
+            )}
             {mode === "otp" && (
               <p className="mt-1 text-xs text-white/60">
                 Experience seamless, encrypted single-use OTP verification.
@@ -425,7 +426,70 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
             </div>
           )}
 
-          {mode === "otp" && otpIdentifier ? (
+          {mode === "signup_otp" ? (
+            <div className="py-2">
+              <GlassyOtpVerification
+                embedded={true}
+                type="SIGNUP"
+                identifier={otpIdentifier || form.email.trim().toLowerCase()}
+                email={form.email.trim().toLowerCase()}
+                mobile={form.mobile.replace(/\s+/g, "")}
+                name={form.fullName.trim()}
+                challengeToken={signupChallengeToken}
+                initialDevCode={signupOtpDevCode}
+                onSuccess={async (data) => {
+                  setIsLoading(true);
+                  setErrorMessage("");
+                  try {
+                    const cleanMobile = form.mobile.replace(/\s+/g, "");
+                    const res = await apiClient.post("/auth/register", {
+                      name: form.fullName.trim(),
+                      email: form.email.trim().toLowerCase(),
+                      mobile: cleanMobile,
+                      password: form.password,
+                      confirmPassword: form.confirmPassword,
+                      otpVerificationToken: data.otpVerificationToken,
+                    }, { timeout: 45000 });
+                    const token = res.data?.token || res.data?.data?.tokens?.accessToken;
+                    const refreshToken = res.data?.data?.tokens?.refreshToken;
+                    if (token) {
+                      localStorage.setItem("cine_access_token", token);
+                      localStorage.setItem("cine_auth_token", token);
+                    }
+                    if (refreshToken) {
+                      localStorage.setItem("cine_refresh_token", refreshToken);
+                    }
+                    if (res.data?.data?.user && login) {
+                      login(res.data.data.user, token);
+                      setSuccessMessage("Account verified and created successfully! Welcome to CineVenue.");
+                      onAuthSuccess(form.email.trim().toLowerCase());
+                      setTimeout(() => {
+                        onClose();
+                        if (typeof window !== "undefined" && window.location.pathname !== "/") {
+                          window.location.href = "/";
+                        }
+                      }, 800);
+                      return;
+                    }
+                    setSuccessMessage("Your account has been created and verified. You can now sign in.");
+                    setMode("signin");
+                  } catch (err: any) {
+                    const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
+                    setErrorMessage(msg || "Account creation failed after OTP verification. Please try again.");
+                    setMode("signup");
+                  } finally {
+                    setIsLoading(false);
+                  }
+                }}
+                onCancel={() => {
+                  setMode("signup");
+                  setErrorMessage("");
+                }}
+                title="Verify Email & Mobile"
+                subtitle="Enter the 4-digit OTP code to finish creating your account"
+              />
+            </div>
+          ) : mode === "otp" && otpIdentifier ? (
             <div className="py-2">
               <GlassyOtpVerification
                 embedded={true}
@@ -919,17 +983,17 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
               </>
             )}
 
-            {(mode === "forgot" || mode === "reset" || mode === "otp") && (
+            {(mode === "forgot" || mode === "reset" || mode === "otp" || mode === "signup_otp") && (
               <button
                 type="button"
                 onClick={() => {
-                  setMode("signin");
+                  setMode(mode === "signup_otp" ? "signup" : "signin");
                   setErrorMessage("");
                   setSuccessMessage("");
                 }}
                 className="inline-flex items-center gap-1.5 font-semibold text-gold hover:text-gold-light transition cursor-pointer"
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
+                <ArrowLeft className="h-3.5 w-3.5" /> {mode === "signup_otp" ? "Back to Edit Details" : "Back to Sign In"}
               </button>
             )}
           </div>

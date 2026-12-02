@@ -12,16 +12,22 @@ export function createApp(): Express {
   assertProductionReadiness();
 
   const app = express();
+  app.set("trust proxy", 1);
 
   // 1. Basic Security & Correlation Middleware
   app.use(requestIdMiddleware);
   const allowedOrigins = [
     "https://cinevenue.com",
+    "https://www.cinevenue.com",
+    "https://staging.cinevenue.com",
     "http://localhost:3000",
     "http://localhost:5173",
     "capacitor://localhost",
     "https://localhost",
-    "http://localhost"
+    "http://localhost",
+    ...(env.FRONTEND_URL ? [env.FRONTEND_URL.replace(/\/+$/, "")] : []),
+    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+    ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : [])
   ];
 
   app.use(
@@ -29,13 +35,18 @@ export function createApp(): Express {
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
         if (env.CORS_ORIGIN === "*" && process.env.NODE_ENV !== "production") return callback(null, true);
-        const configured = (env.CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
+        const configured = (env.CORS_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter((s) => s && s !== "*");
+        const normalizedOrigin = origin.replace(/\/+$/, "");
+        const isOfficialVercelPreview =
+          Boolean(process.env.VERCEL) &&
+          /^https:\/\/cinevenue[a-z0-9-]*\.vercel\.app$/i.test(normalizedOrigin);
         if (
-          configured.includes(origin) ||
-          allowedOrigins.includes(origin) ||
-          origin.startsWith("capacitor://") ||
-          origin.startsWith("http://localhost") ||
-          origin.startsWith("https://localhost")
+          configured.includes(normalizedOrigin) ||
+          allowedOrigins.includes(normalizedOrigin) ||
+          isOfficialVercelPreview ||
+          normalizedOrigin.startsWith("capacitor://") ||
+          normalizedOrigin.startsWith("http://localhost") ||
+          normalizedOrigin.startsWith("https://localhost")
         ) {
           return callback(null, true);
         }

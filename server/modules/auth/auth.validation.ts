@@ -6,8 +6,20 @@ export const registerSchema = z.object({
   confirmPassword: z.string().optional(),
   name: z.string().min(2, "Name must be at least 2 characters long"),
   mobile: z.string().optional().nullable().or(z.literal("")),
+  otpVerificationToken: z.string().optional(),
   dateOfBirth: z.coerce.date().optional(),
   profileImageUrl: z.string().url().optional()
+}).refine((data) => !data.confirmPassword || data.confirmPassword === data.password, {
+  message: "Passwords do not match.",
+  path: ["confirmPassword"]
+});
+
+export const signupInitiateSchema = z.object({
+  email: z.string().email("Please provide a valid email address"),
+  password: z.string().min(6, "Password must be at least 6 characters long"),
+  confirmPassword: z.string().optional(),
+  name: z.string().min(2, "Name must be at least 2 characters long"),
+  mobile: z.string().regex(/^\+?[0-9\s()-]{8,16}$/, "Please provide a valid mobile number").optional().nullable().or(z.literal(""))
 }).refine((data) => !data.confirmPassword || data.confirmPassword === data.password, {
   message: "Passwords do not match.",
   path: ["confirmPassword"]
@@ -63,12 +75,16 @@ export const updateProfileSchema = z.object({
 
 export const sendOtpSchema = z.object({
   identifier: z.string().min(3, "Identifier (email or mobile number) is required"),
+  email: z.string().email("Please provide a valid email address").optional(),
+  mobile: z.string().optional(),
+  name: z.string().optional(),
   type: z.enum(["VERIFY_ACCOUNT", "LOGIN", "SIGNUP", "RESET_PASSWORD"]).optional().default("VERIFY_ACCOUNT")
 });
 
 export const verifyOtpSchema = z.object({
   identifier: z.string().min(3, "Identifier is required"),
-  otp: z.string().regex(/^\d{4}$/, "Verification code must be exactly 4 digits")
+  otp: z.string().regex(/^\d{4}$/, "Verification code must be exactly 4 digits"),
+  challengeToken: z.string().optional()
 });
 
 
