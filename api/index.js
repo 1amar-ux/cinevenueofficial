@@ -95,6 +95,7 @@ var init_env = __esm({
       JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
       ADMIN_PASSCODE: z.string().optional(),
       SUPER_ADMIN_PASSWORD: z.string().optional(),
+      SUPER_ADMIN_PASSWORD_HASH: z.string().optional(),
       SUPER_ADMIN_EMAIL: z.string().optional().default("superadmin@cinevenue.com"),
       GOOGLE_CLIENT_ID: z.string().optional(),
       GOOGLE_CLIENT_SECRET: z.string().optional(),
@@ -363,6 +364,7 @@ function sanitizeRecord(tableName, data) {
       delete normalized.feeConfigurationSnapshot;
     }
   } else if (tableName === "Booking") {
+    delete normalized.screenId;
     delete normalized.ticketSubtotal;
     delete normalized.ticket_subtotal;
     delete normalized.convenienceFeeTax;
@@ -372,6 +374,22 @@ function sanitizeRecord(tableName, data) {
     delete normalized.items;
     delete normalized.payment;
     delete normalized.ticket;
+  } else if (tableName === "Screen") {
+    if (normalized.status === "MAINTENANCE") {
+      normalized.status = "INACTIVE";
+      const facs = Array.isArray(normalized.facilities) ? [...normalized.facilities] : normalized.facilities ? [normalized.facilities] : [];
+      if (!facs.includes("MAINTENANCE_LOCKED")) facs.push("MAINTENANCE_LOCKED");
+      normalized.facilities = facs;
+    }
+  } else if (tableName === "Seat") {
+    if (normalized.category) {
+      const u = String(normalized.category).toUpperCase();
+      if (u === "SILVER") normalized.category = "REGULAR";
+      else if (u === "GOLD" || u === "PLATINUM") normalized.category = "PREMIUM";
+      else if (u === "SOFA") normalized.category = "COUPLE";
+    }
+    delete normalized.colIndex;
+    delete normalized.isAisle;
   } else if (tableName === "MovieConvenienceFee") {
     if (normalized.ticketPrice !== void 0 && normalized.ticket_price === void 0) {
       normalized.ticket_price = normalized.ticketPrice;
@@ -511,6 +529,23 @@ function applyWhereClause(query, where) {
 function normalizeReturnedRecord(tableName, data) {
   if (!data || typeof data !== "object") return data;
   if (Array.isArray(data)) return data.map((item) => normalizeReturnedRecord(tableName, item));
+  if ((tableName === "Booking" || tableName === "booking") && data) {
+    const sId = data.screenId || bookingScreenMap.get(data.id) || typeof data.feeSnapshot === "object" && data.feeSnapshot?.screenId || null;
+    return {
+      ...data,
+      screenId: sId
+    };
+  }
+  if (tableName === "Screen" && data) {
+    let resolvedStatus = data.status;
+    if (data.status === "INACTIVE" && Array.isArray(data.facilities) && data.facilities.includes("MAINTENANCE_LOCKED")) {
+      resolvedStatus = "MAINTENANCE";
+    }
+    return {
+      ...data,
+      status: resolvedStatus
+    };
+  }
   if (tableName === "app_settings") {
     return {
       ...data,
@@ -600,100 +635,205 @@ function normalizeReturnedRecord(tableName, data) {
   }
   return data;
 }
+function compareVal(itemVal, cond) {
+  if (itemVal === void 0) return false;
+  const toComparable = (v) => {
+    if (v instanceof Date) return v.getTime();
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)) {
+      const t = Date.parse(v);
+      if (!isNaN(t)) return t;
+    }
+    return v;
+  };
+  if (cond === null) return itemVal === null;
+  if (typeof cond !== "object" || cond instanceof Date) {
+    return toComparable(itemVal) === toComparable(cond);
+  }
+  if ("some" in cond || "every" in cond || "none" in cond) return true;
+  if ("equals" in cond) {
+    if (cond.mode === "insensitive" && typeof itemVal === "string" && typeof cond.equals === "string") {
+      return itemVal.toLowerCase() === cond.equals.toLowerCase();
+    }
+    return toComparable(itemVal) === toComparable(cond.equals);
+  }
+  if ("contains" in cond) {
+    const s = String(itemVal);
+    const sub = String(cond.contains);
+    return cond.mode === "insensitive" ? s.toLowerCase().includes(sub.toLowerCase()) : s.includes(sub);
+  }
+  if ("startsWith" in cond) {
+    const s = String(itemVal);
+    const pre = String(cond.startsWith);
+    return cond.mode === "insensitive" ? s.toLowerCase().startsWith(pre.toLowerCase()) : s.startsWith(pre);
+  }
+  if ("in" in cond && Array.isArray(cond.in)) {
+    const comp = toComparable(itemVal);
+    return cond.in.some((v) => toComparable(v) === comp);
+  }
+  if ("not" in cond) return toComparable(itemVal) !== toComparable(cond.not);
+  if ("gt" in cond && !(toComparable(itemVal) > toComparable(cond.gt))) return false;
+  if ("gte" in cond && !(toComparable(itemVal) >= toComparable(cond.gte))) return false;
+  if ("lt" in cond && !(toComparable(itemVal) < toComparable(cond.lt))) return false;
+  if ("lte" in cond && !(toComparable(itemVal) <= toComparable(cond.lte))) return false;
+  return true;
+}
+function matchesWhere(item, where) {
+  if (!where || typeof where !== "object") return true;
+  for (const [k, v] of Object.entries(where)) {
+    if (v === void 0) continue;
+    if (k === "OR" && Array.isArray(v)) {
+      if (!v.some((branch) => matchesWhere(item, branch))) return false;
+      continue;
+    }
+    if (k === "AND" && Array.isArray(v)) {
+      if (!v.every((branch) => matchesWhere(item, branch))) return false;
+      continue;
+    }
+    if (typeof v === "object" && v !== null && !(v instanceof Date) && !("equals" in v || "contains" in v || "startsWith" in v || "in" in v || "not" in v || "gt" in v || "gte" in v || "lt" in v || "lte" in v || "some" in v || "every" in v || "none" in v)) {
+      continue;
+    }
+    if (!compareVal(item[k], v)) return false;
+  }
+  return true;
+}
 function createSupabaseTableProxy(tableName) {
-  const hasUpdatedAt = !TABLES_WITHOUT_UPDATED_AT.has(tableName);
+  const allowedCols = TABLE_COLUMNS[tableName];
+  const hasUpdatedAt = !TABLES_WITHOUT_UPDATED_AT.has(tableName) && (!allowedCols || allowedCols.has("updatedAt"));
+  const hasCreatedAt = !allowedCols || allowedCols.has("createdAt");
+  if (!memoryTables[tableName]) memoryTables[tableName] = /* @__PURE__ */ new Map();
   return {
     async findMany(args) {
-      if (!supabaseAdmin) return [];
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        if (args?.where?.OR && Array.isArray(args.where.OR)) {
-          const orParts = [];
-          for (const branch of args.where.OR) {
-            for (const [k, v] of Object.entries(branch)) {
-              if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-                orParts.push(`${k}.eq.${v}`);
+      let remoteRecords = [];
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          if (args?.where?.OR && Array.isArray(args.where.OR)) {
+            const orParts = [];
+            for (const branch of args.where.OR) {
+              for (const [k, v] of Object.entries(branch)) {
+                if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+                  orParts.push(`${k}.eq.${v}`);
+                }
               }
             }
+            if (orParts.length > 0) query = query.or(orParts.join(","));
           }
-          if (orParts.length > 0) query = query.or(orParts.join(","));
-        }
-        query = applyWhereClause(query, args?.where);
-        if (args?.orderBy) {
-          for (const [k, v] of Object.entries(args.orderBy)) {
-            query = query.order(k, { ascending: v === "asc" });
+          query = applyWhereClause(query, args?.where);
+          if (args?.orderBy) {
+            for (const [k, v] of Object.entries(args.orderBy)) {
+              query = query.order(k, { ascending: v === "asc" });
+            }
           }
+          if (args?.take) {
+            query = query.limit(args.take);
+          }
+          const { data, error } = await query;
+          if (!error && Array.isArray(data)) {
+            remoteRecords = data;
+          }
+        } catch {
         }
-        if (args?.take) {
-          query = query.limit(args.take);
-        }
-        const { data, error } = await query;
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] findMany error: ${error.message}`);
-          return [];
-        }
-        return normalizeReturnedRecord(tableName, data || []);
-      } catch (e) {
-        logger.warn(`[SupabaseProxy:${tableName}] findMany exception: ${e.message}`);
-        return [];
       }
+      const localMap = memoryTables[tableName];
+      if (localMap && localMap.size > 0) {
+        for (const item of localMap.values()) {
+          if (!remoteRecords.some((r) => r.id === item.id)) {
+            if (matchesWhere(item, args?.where)) remoteRecords.push(item);
+          }
+        }
+      }
+      return normalizeReturnedRecord(tableName, remoteRecords);
     },
     async findUnique(args) {
-      if (!supabaseAdmin) return null;
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        query = applyWhereClause(query, args?.where);
-        const { data, error } = await query.limit(1).maybeSingle();
-        if (error) {
-          return null;
-        }
-        return normalizeReturnedRecord(tableName, data || null);
-      } catch {
-        return null;
+      const targetId = args?.where?.id;
+      if (targetId && memoryTables[tableName]?.has(targetId)) {
+        return normalizeReturnedRecord(tableName, memoryTables[tableName].get(targetId));
       }
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          query = applyWhereClause(query, args?.where);
+          const { data, error } = await query.limit(1).maybeSingle();
+          if (!error && data) {
+            return normalizeReturnedRecord(tableName, data);
+          }
+        } catch {
+        }
+      }
+      const localMap = memoryTables[tableName];
+      if (localMap) {
+        for (const item of localMap.values()) {
+          if (matchesWhere(item, args?.where)) return normalizeReturnedRecord(tableName, item);
+        }
+      }
+      return null;
     },
     async findFirst(args) {
-      if (!supabaseAdmin) return null;
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        if (args?.where?.OR && Array.isArray(args.where.OR)) {
-          const orParts = [];
-          for (const branch of args.where.OR) {
-            for (const [k, v] of Object.entries(branch)) {
-              if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-                orParts.push(`${k}.eq.${v}`);
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          if (args?.where?.OR && Array.isArray(args.where.OR)) {
+            const orParts = [];
+            for (const branch of args.where.OR) {
+              for (const [k, v] of Object.entries(branch)) {
+                if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+                  orParts.push(`${k}.eq.${v}`);
+                }
               }
             }
+            if (orParts.length > 0) query = query.or(orParts.join(","));
           }
-          if (orParts.length > 0) query = query.or(orParts.join(","));
+          query = applyWhereClause(query, args?.where);
+          const { data, error } = await query.limit(1).maybeSingle();
+          if (!error && data) {
+            return normalizeReturnedRecord(tableName, data);
+          }
+        } catch {
         }
-        query = applyWhereClause(query, args?.where);
-        const { data, error } = await query.limit(1).maybeSingle();
-        if (error) {
-          return null;
-        }
-        return normalizeReturnedRecord(tableName, data || null);
-      } catch {
-        return null;
       }
+      const localMap = memoryTables[tableName];
+      if (localMap) {
+        for (const item of localMap.values()) {
+          if (matchesWhere(item, args?.where)) return normalizeReturnedRecord(tableName, item);
+        }
+      }
+      return null;
     },
     async create(args) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot create in ${tableName}`);
       const dataToInsert = sanitizeRecord(tableName, args.data);
       if (!dataToInsert.id) {
         dataToInsert.id = `${tableName.toLowerCase().slice(0, 3)}_${Math.random().toString(36).substring(2, 10)}`;
       }
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        bookingScreenMap.set(dataToInsert.id, args.data.screenId);
+      }
       if (hasUpdatedAt) {
         dataToInsert.updatedAt = dataToInsert.updatedAt || (/* @__PURE__ */ new Date()).toISOString();
       }
-      const { data, error } = await supabaseAdmin.from(tableName).insert(dataToInsert).select().single();
-      if (error) {
-        throw new Error(`[SupabaseProxy:${tableName}] create error: ${error.message}`);
+      if (hasCreatedAt) {
+        dataToInsert.createdAt = dataToInsert.createdAt || (/* @__PURE__ */ new Date()).toISOString();
       }
-      return normalizeReturnedRecord(tableName, data);
+      let savedRecord = dataToInsert;
+      if (supabaseAdmin) {
+        const { data, error } = await supabaseAdmin.from(tableName).insert(dataToInsert).select().single();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] create error: ${error.message}`);
+        }
+        if (data) savedRecord = data;
+      } else {
+        if (process.env.NODE_ENV === "production") {
+          throw new Error(`[Database:Production] Persistent PostgreSQL connection required for write to ${tableName}`);
+        }
+        if (!memoryTables[tableName]) memoryTables[tableName] = /* @__PURE__ */ new Map();
+        memoryTables[tableName].set(savedRecord.id, savedRecord);
+      }
+      const normalized = normalizeReturnedRecord(tableName, savedRecord);
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        normalized.screenId = args.data.screenId;
+      }
+      return normalized;
     },
     async createMany(args) {
-      if (!supabaseAdmin) return { count: 0 };
       const records = (args.data || []).map((d) => {
         const clean = sanitizeRecord(tableName, d);
         const rec = {
@@ -703,133 +843,157 @@ function createSupabaseTableProxy(tableName) {
         if (hasUpdatedAt) {
           rec.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         }
+        if (hasCreatedAt) {
+          rec.createdAt = rec.createdAt || (/* @__PURE__ */ new Date()).toISOString();
+        }
         return rec;
       });
-      const { data, error } = await supabaseAdmin.from(tableName).insert(records).select();
-      if (error) {
-        logger.warn(`[SupabaseProxy:${tableName}] createMany error: ${error.message}`);
-        return { count: 0 };
+      if (supabaseAdmin) {
+        const { data, error } = await supabaseAdmin.from(tableName).insert(records).select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] createMany error: ${error.message}`);
+        }
+        return { count: data?.length || records.length };
       }
-      return { count: data?.length || 0 };
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch write to ${tableName}`);
+      }
+      if (!memoryTables[tableName]) memoryTables[tableName] = /* @__PURE__ */ new Map();
+      records.forEach((rec) => memoryTables[tableName].set(rec.id, rec));
+      return { count: records.length };
     },
     async update(args) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot update ${tableName}`);
-      let dataToUpdate = { ...args.data || {} };
-      const hasAtomicOps = Object.values(dataToUpdate).some(
-        (v) => v && typeof v === "object" && ("increment" in v || "decrement" in v)
-      );
-      if (hasAtomicOps) {
-        try {
-          let checkQuery = supabaseAdmin.from(tableName).select("*");
-          checkQuery = applyWhereClause(checkQuery, args?.where);
-          const { data: existing } = await checkQuery.maybeSingle();
-          if (existing) {
-            for (const [k, v] of Object.entries(dataToUpdate)) {
-              if (v && typeof v === "object") {
-                if ("increment" in v) {
-                  dataToUpdate[k] = (Number(existing[k]) || 0) + Number(v.increment);
-                } else if ("decrement" in v) {
-                  dataToUpdate[k] = (Number(existing[k]) || 0) - Number(v.decrement);
-                }
-              }
-            }
-          }
-        } catch {
-        }
-      }
+      const dataToUpdate = { ...args.data || {} };
       const cleanData = sanitizeRecord(tableName, dataToUpdate);
       const updatePayload = hasUpdatedAt ? { ...cleanData, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } : { ...cleanData };
-      let query = supabaseAdmin.from(tableName).update(updatePayload);
-      query = applyWhereClause(query, args?.where);
-      const { data, error } = await query.select().single();
-      if (error) {
-        throw new Error(`[SupabaseProxy:${tableName}] update error: ${error.message}`);
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).update(updatePayload);
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select().single();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] update error: ${error.message}`);
+        }
+        return normalizeReturnedRecord(tableName, data);
       }
-      return normalizeReturnedRecord(tableName, data);
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for update on ${tableName}`);
+      }
+      const existing = memoryTables[tableName]?.get(args?.where?.id) || {};
+      const updatedData = { ...existing, ...updatePayload };
+      if (updatedData.id) {
+        if (!memoryTables[tableName]) memoryTables[tableName] = /* @__PURE__ */ new Map();
+        memoryTables[tableName].set(updatedData.id, updatedData);
+      }
+      return normalizeReturnedRecord(tableName, updatedData);
     },
     async upsert(args) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot upsert ${tableName}`);
       const where = args?.where || {};
       let existing = null;
-      try {
+      if (supabaseAdmin) {
         let checkQuery = supabaseAdmin.from(tableName).select("*");
         checkQuery = applyWhereClause(checkQuery, where);
         const { data } = await checkQuery.maybeSingle();
         existing = data;
-      } catch {
-        existing = null;
+      } else if (where.id && memoryTables[tableName]?.has(where.id)) {
+        existing = memoryTables[tableName].get(where.id);
       }
       if (existing) {
-        const cleanUpdate = sanitizeRecord(tableName, args.update);
-        const updatePayload = hasUpdatedAt ? { ...cleanUpdate, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } : { ...cleanUpdate };
-        let updateQuery = supabaseAdmin.from(tableName).update(updatePayload);
-        updateQuery = applyWhereClause(updateQuery, where);
-        const { data, error } = await updateQuery.select().single();
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] upsert(update) error: ${error.message}`);
-          return normalizeReturnedRecord(tableName, { ...existing, ...cleanUpdate });
-        }
-        return normalizeReturnedRecord(tableName, data || { ...existing, ...cleanUpdate });
+        return this.update({ where, data: args.update });
       } else {
-        const cleanCreate = sanitizeRecord(tableName, args.create);
-        const record = {
-          id: cleanCreate.id || crypto.randomUUID(),
-          ...cleanCreate,
-          createdAt: cleanCreate.createdAt || (/* @__PURE__ */ new Date()).toISOString()
-        };
-        if (hasUpdatedAt) {
-          record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        }
-        const { data, error } = await supabaseAdmin.from(tableName).insert(record).select().single();
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] upsert(create) error: ${error.message}`);
-          return normalizeReturnedRecord(tableName, record);
-        }
-        return normalizeReturnedRecord(tableName, data || record);
+        return this.create({ data: args.create });
       }
     },
     async updateMany(args) {
-      if (!supabaseAdmin) return { count: 0 };
       const cleanData = sanitizeRecord(tableName, args.data);
       const updatePayload = hasUpdatedAt ? { ...cleanData, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } : { ...cleanData };
-      let query = supabaseAdmin.from(tableName).update(updatePayload);
-      query = applyWhereClause(query, args?.where);
-      const { data, error } = await query.select();
-      if (error) {
-        logger.warn(`[SupabaseProxy:${tableName}] updateMany error: ${error.message}`);
-        return { count: 0 };
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).update(updatePayload);
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] updateMany error: ${error.message}`);
+        }
+        return { count: data?.length || 0 };
       }
-      return { count: data?.length || 0 };
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch update on ${tableName}`);
+      }
+      let count = 0;
+      if (memoryTables[tableName]) {
+        for (const [id, item] of memoryTables[tableName].entries()) {
+          if (matchesWhere(item, args?.where)) {
+            memoryTables[tableName].set(id, { ...item, ...updatePayload });
+            count++;
+          }
+        }
+      }
+      return { count };
     },
     async delete(args) {
-      if (!supabaseAdmin) return null;
-      let query = supabaseAdmin.from(tableName).delete();
-      query = applyWhereClause(query, args?.where);
-      const { data } = await query.select().maybeSingle();
-      return data || null;
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).delete();
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select().maybeSingle();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] delete error: ${error.message}`);
+        }
+        return data || null;
+      }
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for delete on ${tableName}`);
+      }
+      const id = args?.where?.id;
+      let deletedItem = null;
+      if (id && memoryTables[tableName]?.has(id)) {
+        deletedItem = memoryTables[tableName].get(id);
+        memoryTables[tableName].delete(id);
+      }
+      return deletedItem;
     },
     async deleteMany(args) {
-      if (!supabaseAdmin) return { count: 0 };
-      let query = supabaseAdmin.from(tableName).delete();
-      query = applyWhereClause(query, args?.where);
-      const { data } = await query.select();
-      return { count: data?.length || 0 };
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).delete();
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] deleteMany error: ${error.message}`);
+        }
+        return { count: data?.length || 0 };
+      }
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch delete on ${tableName}`);
+      }
+      let count = 0;
+      if (memoryTables[tableName]) {
+        if (args?.where) {
+          for (const [id, item] of memoryTables[tableName].entries()) {
+            if (matchesWhere(item, args.where)) {
+              memoryTables[tableName].delete(id);
+              count++;
+            }
+          }
+        } else {
+          count = memoryTables[tableName].size;
+          memoryTables[tableName].clear();
+        }
+      }
+      return { count };
     },
     async count(args) {
-      if (!supabaseAdmin) return 0;
-      try {
-        let q = supabaseAdmin.from(tableName).select("*", { count: "exact", head: true });
-        q = applyWhereClause(q, args?.where);
-        const { count, error } = await q;
-        if (error) {
-          const records = await this.findMany({ where: args?.where, select: { id: true } });
-          return records ? records.length : 0;
+      let count = 0;
+      if (supabaseAdmin) {
+        try {
+          let q = supabaseAdmin.from(tableName).select("*", { count: "exact", head: true });
+          q = applyWhereClause(q, args?.where);
+          const { count: c } = await q;
+          if (c !== null && c !== void 0) count = c;
+        } catch {
         }
-        return count ?? 0;
-      } catch {
-        const records = await this.findMany({ where: args?.where, select: { id: true } }).catch(() => []);
-        return records ? records.length : 0;
       }
+      if (count === 0 && memoryTables[tableName]) {
+        count = memoryTables[tableName].size;
+      }
+      return count;
     },
     async aggregate(args) {
       const records = await this.findMany({ where: args?.where });
@@ -970,7 +1134,7 @@ async function checkDatabaseConnection() {
 function isDatabaseConnected() {
   return Boolean(supabaseAdmin) || prismaConnected;
 }
-var prismaConnected, TABLE_COLUMNS, TABLES_WITHOUT_UPDATED_AT, TABLE_MAP, prisma;
+var prismaConnected, TABLE_COLUMNS, TABLES_WITHOUT_UPDATED_AT, bookingScreenMap, memoryTables, TABLE_MAP, prisma;
 var init_database = __esm({
   "server/config/database.ts"() {
     init_logger();
@@ -1066,13 +1230,7 @@ var init_database = __esm({
         "totalAmount",
         "status",
         "createdAt",
-        "updatedAt",
-        "ticketSubtotal",
-        "ticket_subtotal",
-        "convenienceFeeTax",
-        "convenience_fee_tax",
-        "feeSnapshot",
-        "fee_snapshot"
+        "updatedAt"
       ]),
       BookingItem: /* @__PURE__ */ new Set([
         "id",
@@ -1405,6 +1563,8 @@ var init_database = __esm({
       "booking_pricing_snapshots",
       "CineCoinTransaction"
     ]);
+    bookingScreenMap = /* @__PURE__ */ new Map();
+    memoryTables = {};
     TABLE_MAP = {
       user: "User",
       movie: "Movie",
@@ -2440,8 +2600,8 @@ var init_emailService = __esm({
 });
 
 // server/serverless.ts
-import fs16 from "fs";
-import path16 from "path";
+import fs23 from "fs";
+import path23 from "path";
 
 // server/app.ts
 init_env();
@@ -2449,7 +2609,7 @@ import express from "express";
 import cors from "cors";
 
 // server/routes.ts
-import { Router as Router27 } from "express";
+import { Router as Router31 } from "express";
 
 // server/modules/auth/auth.routes.ts
 import { Router } from "express";
@@ -2663,8 +2823,7 @@ var FailingClosedProductionRedisClient = class {
 function initializeRedisClient() {
   const isProd = process.env.NODE_ENV === "production";
   const redisUrl = process.env.REDIS_URL;
-  const isLocalRedis = Boolean(redisUrl && (redisUrl.includes("localhost") || redisUrl.includes("127.0.0.1")));
-  if (redisUrl && !isLocalRedis) {
+  if (redisUrl && (isProd || !redisUrl.includes("localhost") && !redisUrl.includes("127.0.0.1"))) {
     try {
       logger.info(`[Redis] Connecting to live external Redis instance: ${redisUrl.replace(/\/\/[^@]+@/, "//***@")}`);
       return new IORedisClientWrapper(redisUrl);
@@ -3100,20 +3259,34 @@ var AuthService = class {
       orConditions.push({ mobile: rawIdentifier });
     }
     const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com").toLowerCase();
-    const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || "SuperAdmin@2026";
-    const adminPasscode = process.env.ADMIN_PASSCODE;
-    const isSuperPasswordMatch = data.password === superAdminPassword || Boolean(adminPasscode) && data.password === adminPasscode;
-    if (rawIdentifier === superAdminEmail && isSuperPasswordMatch) {
-      const superUser = {
-        id: "superadmin_direct",
-        email: superAdminEmail,
-        name: "Super Admin",
-        mobile: null,
-        role: "SUPER_ADMIN",
-        isVerified: true
-      };
-      const tokens = this.generateTokens(superUser);
-      return { user: superUser, tokens };
+    const superAdminPasswordHash = (process.env.SUPER_ADMIN_PASSWORD_HASH || "").trim();
+    const superAdminEnvPassword = (process.env.SUPER_ADMIN_PASSWORD || "").trim();
+    const adminPasscode = (process.env.ADMIN_PASSCODE || "").trim();
+    if (rawIdentifier === superAdminEmail) {
+      let dbSuperUser = null;
+      try {
+        dbSuperUser = await prisma.user.findFirst({
+          where: { email: { equals: superAdminEmail, mode: "insensitive" } }
+        });
+      } catch {
+        dbSuperUser = null;
+      }
+      const dbPassMatch = dbSuperUser && dbSuperUser.isActive !== false && dbSuperUser.passwordHash ? await bcrypt.compare(data.password, dbSuperUser.passwordHash) : false;
+      const hashPassMatch = superAdminPasswordHash ? await bcrypt.compare(data.password, superAdminPasswordHash) : false;
+      const isSuperPasswordMatch = dbPassMatch || hashPassMatch || Boolean(superAdminEnvPassword) && data.password === superAdminEnvPassword || Boolean(adminPasscode) && data.password === adminPasscode;
+      if (isSuperPasswordMatch) {
+        const superUser = {
+          id: dbSuperUser?.id || "superadmin_direct",
+          email: dbSuperUser?.email || superAdminEmail,
+          name: dbSuperUser?.name || "Super Admin",
+          mobile: dbSuperUser?.mobile || null,
+          role: "SUPER_ADMIN",
+          isVerified: true
+        };
+        const tokens = this.generateTokens(superUser);
+        return { user: superUser, tokens };
+      }
+      throw new UnauthorizedError("Invalid Super Admin credentials.");
     }
     const configuredAdmins = [
       {
@@ -4232,14 +4405,16 @@ var AuthService = class {
     logger.info(`[Auth:OTP] Generated 4-digit OTP for ${type} -> ${destinationMasked}`);
     let emailLiveSent = false;
     let smsLiveSent = false;
-    const emailTarget = extra?.email?.includes("@") ? extra.email.trim().toLowerCase() : !isMobile && cleanIdentifier.includes("@") ? cleanIdentifier : "";
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim().toLowerCase();
+    const rawEmailTarget = extra?.email?.includes("@") ? extra.email.trim().toLowerCase() : !isMobile && cleanIdentifier.includes("@") ? cleanIdentifier : "";
+    const emailTarget = type === "SUPER_ADMIN_LOGIN" && configuredAdminInbox && rawEmailTarget.endsWith("@cinevenue.com") ? configuredAdminInbox : rawEmailTarget;
     if (emailTarget) {
       try {
         const mailRes = await Promise.race([
           sendPasswordResetOtpEmail({
             to: emailTarget,
             otpCode,
-            userName: extra?.name || "Valued CineVenue Member",
+            userName: extra?.name || (type === "SUPER_ADMIN_LOGIN" ? "CineVenue Super Admin" : "Valued CineVenue Member"),
             purpose: type || "VERIFY_ACCOUNT"
           }),
           new Promise(
@@ -4406,6 +4581,87 @@ var AuthService = class {
       verifiedAt: (/* @__PURE__ */ new Date()).toISOString(),
       otpVerificationToken,
       verificationToken: otpVerificationToken
+    };
+  }
+  /**
+   * Issues a short-lived MFA challenge token and dispatches a 4-digit OTP
+   * before granting a Super Admin session JWT.
+   */
+  async issueAdminOtpChallenge(adminUser) {
+    const email = String(adminUser?.email || process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com").toLowerCase();
+    const otpRes = await this.sendOtp(email, "SUPER_ADMIN_LOGIN");
+    const challengeToken = jwt.sign(
+      {
+        purpose: "SUPER_ADMIN_OTP_CHALLENGE",
+        sub: adminUser.id || "superadmin_direct",
+        email,
+        name: adminUser.name || "Super Admin",
+        role: adminUser.role || "SUPER_ADMIN"
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "10m" }
+    );
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
+    const deliveryTarget = configuredAdminInbox && email.endsWith("@cinevenue.com") ? maskEmail(configuredAdminInbox) : otpRes.destination;
+    return {
+      requiresOtp: true,
+      challengeToken,
+      destination: deliveryTarget,
+      channel: "EMAIL",
+      expiresInSeconds: otpRes.expiresInSeconds,
+      devCode: process.env.NODE_ENV !== "production" ? otpRes.devCode : void 0,
+      message: `Super Admin password verified. Enter the 4-digit OTP sent to ${deliveryTarget} to unlock Admin Portal.`
+    };
+  }
+  /**
+   * Verifies the 4-digit MFA OTP against an active challenge token and mints real Admin JWTs.
+   */
+  async verifyAdminOtpChallenge(challengeToken, otp) {
+    if (!challengeToken) {
+      throw new ValidationError("Admin OTP verification session is missing or expired. Please sign in again.");
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+    } catch {
+      throw new UnauthorizedError("Admin OTP session expired or invalid. Please sign in again.");
+    }
+    if (!decoded || decoded.purpose !== "SUPER_ADMIN_OTP_CHALLENGE" || !decoded.email) {
+      throw new UnauthorizedError("Invalid Super Admin OTP verification session.");
+    }
+    await this.verifyOtp(decoded.email, otp);
+    const adminUser = {
+      id: decoded.sub || "superadmin_direct",
+      email: decoded.email,
+      name: decoded.name || "Super Admin",
+      mobile: null,
+      role: decoded.role || "SUPER_ADMIN",
+      isVerified: true
+    };
+    const tokens = this.generateTokens(adminUser);
+    return { user: adminUser, tokens };
+  }
+  /**
+   * Resends a fresh 4-digit MFA OTP for an existing valid challenge token.
+   */
+  async resendAdminOtpChallenge(challengeToken) {
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+    } catch {
+      throw new UnauthorizedError("Admin OTP session expired. Please sign in again.");
+    }
+    if (!decoded || decoded.purpose !== "SUPER_ADMIN_OTP_CHALLENGE" || !decoded.email) {
+      throw new UnauthorizedError("Invalid Super Admin OTP verification session.");
+    }
+    const otpRes = await this.sendOtp(decoded.email, "SUPER_ADMIN_LOGIN");
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
+    const deliveryTarget = configuredAdminInbox && String(decoded.email).endsWith("@cinevenue.com") ? maskEmail(configuredAdminInbox) : otpRes.destination;
+    return {
+      destination: deliveryTarget,
+      expiresInSeconds: otpRes.expiresInSeconds,
+      devCode: process.env.NODE_ENV !== "production" ? otpRes.devCode : void 0,
+      message: `A fresh 4-digit Super Admin OTP has been dispatched to ${deliveryTarget}.`
     };
   }
 };
@@ -4923,6 +5179,29 @@ var AuthController = class {
       const identifier = req.body?.identifier || req.body?.email || req.body?.mobile;
       try {
         const result = await authService.login({ ...req.body, identifier });
+        const isAdminRole = result.user?.role === "SUPER_ADMIN" || result.user?.role === "ADMIN";
+        if (isAdminRole && req.body?.requireAdminOtp === true) {
+          const mfa = await authService.issueAdminOtpChallenge(result.user);
+          auditEntryLogService.recordAuthEvent({
+            activity: "SUPER_ADMIN_OTP_CHALLENGE",
+            status: "SUCCESS",
+            actorId: result.user?.id,
+            actorName: result.user?.name,
+            actorEmail: result.user?.email,
+            actorRole: result.user?.role,
+            details: `Super Admin password verified; awaiting 4-digit OTP challenge for ${identifier}`,
+            req
+          });
+          return res.json({
+            success: true,
+            message: mfa.message,
+            ...mfa,
+            data: {
+              ...mfa,
+              user: { email: result.user.email, role: result.user.role, name: result.user.name }
+            }
+          });
+        }
         this.setSessionCookies(res, result.tokens);
         auditEntryLogService.recordAuthEvent({
           activity: "LOGIN_SUCCESS",
@@ -5193,6 +5472,41 @@ var AuthController = class {
         next(error);
       }
     };
+    this.verifyAdminOtp = async (req, res, next) => {
+      try {
+        const challengeToken = String(req.body?.challengeToken || "");
+        const otp = String(req.body?.otp || "").trim();
+        const result = await authService.verifyAdminOtpChallenge(challengeToken, otp);
+        this.setSessionCookies(res, result.tokens);
+        auditEntryLogService.recordAuthEvent({
+          activity: "SUPER_ADMIN_LOGIN_VERIFIED",
+          status: "SUCCESS",
+          actorId: result.user.id,
+          actorName: result.user.name,
+          actorEmail: result.user.email,
+          actorRole: result.user.role,
+          details: `Super Admin OTP verified successfully for ${result.user.email}`,
+          req
+        });
+        return res.json({
+          success: true,
+          message: "Super Admin OTP verified",
+          token: result.tokens.accessToken,
+          data: { user: result.user, tokens: result.tokens }
+        });
+      } catch (error) {
+        next(error);
+      }
+    };
+    this.resendAdminOtp = async (req, res, next) => {
+      try {
+        const challengeToken = String(req.body?.challengeToken || "");
+        const result = await authService.resendAdminOtpChallenge(challengeToken);
+        return res.json({ success: true, ...result });
+      } catch (error) {
+        next(error);
+      }
+    };
   }
 };
 var authController = new AuthController();
@@ -5347,7 +5661,8 @@ var loginSchema = z2.object({
   identifier: z2.string().optional(),
   email: z2.string().optional(),
   mobile: z2.string().optional(),
-  password: z2.string().min(1, "Password is required")
+  password: z2.string().min(1, "Password is required"),
+  requireAdminOtp: z2.boolean().optional()
 }).refine((data) => Boolean(data.identifier || data.email || data.mobile), {
   message: "Email or mobile number is required",
   path: ["identifier"]
@@ -5407,6 +5722,8 @@ router.get("/verify-email", authController.verifyEmail);
 router.post("/resend-verification", authController.resendVerification);
 router.post("/send-otp", validate({ body: sendOtpSchema }), authController.sendOtp);
 router.post("/verify-otp", validate({ body: verifyOtpSchema }), authController.verifyOtp);
+router.post("/verify-admin-otp", authController.verifyAdminOtp);
+router.post("/resend-admin-otp", authController.resendAdminOtp);
 router.post("/google", validate({ body: googleAuthSchema }), authController.googleLogin);
 router.post("/oauth", validate({ body: googleAuthSchema }), authController.googleLogin);
 router.post("/sync", validate({ body: googleAuthSchema }), authController.googleLogin);
@@ -5496,6 +5813,29 @@ function preventManagerFinancials(req, res, next) {
     return handler2(req, res, next);
   }
   return handler2;
+}
+function authorizeScreen(paramName = "screenId") {
+  return (req, res, next) => {
+    if (!req.user) {
+      return next(new UnauthorizedError("Authentication required before authorization"));
+    }
+    if (req.user.role === "SUPER_ADMIN" || req.user.role === "ADMIN" || req.user.role === "THEATRE_ADMIN" || req.user.role === "THEATRE_OWNER") {
+      return next();
+    }
+    if (req.user.role === "SCREEN_MANAGER" || req.user.role === "THEATRE_MANAGER" || req.user.role === "ASSISTANT_MANAGER" || req.user.role === "FLOOR_SUPERVISOR" || req.user.role === "BOOKING_EXECUTIVE" || req.user.role === "CASHIER") {
+      const targetScreenId = req.params[paramName] || req.body?.[paramName] || req.query[paramName];
+      const rawAssigned = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+      const hasAllAccess = rawAssigned.includes("ALL") || rawAssigned.length === 0;
+      if (!hasAllAccess && targetScreenId && !rawAssigned.includes(targetScreenId)) {
+        return next(
+          new ForbiddenError(
+            `Access denied. You are only authorized to manage screen(s) '${rawAssigned.join(", ")}', not screen '${targetScreenId}'.`
+          )
+        );
+      }
+    }
+    next();
+  };
 }
 
 // server/modules/movies/movie.routes.ts
@@ -6392,17 +6732,17 @@ var PosAdapterFactory = class {
 };
 
 // server/modules/pos/pos.encryption.ts
-import crypto2 from "crypto";
+import crypto from "crypto";
 var ENCRYPTION_KEY = process.env.POS_ENCRYPTION_KEY || process.env.JWT_SECRET || "cinevenue_pos_secret_master_key_32bytes!!";
 var ALGORITHM = "aes-256-gcm";
 function getMasterKey() {
-  return crypto2.createHash("sha256").update(ENCRYPTION_KEY).digest();
+  return crypto.createHash("sha256").update(ENCRYPTION_KEY).digest();
 }
 function encryptSecret(plainText) {
   if (!plainText) return "";
   try {
-    const iv = crypto2.randomBytes(12);
-    const cipher = crypto2.createCipheriv(ALGORITHM, getMasterKey(), iv);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv(ALGORITHM, getMasterKey(), iv);
     let encrypted = cipher.update(plainText, "utf8", "hex");
     encrypted += cipher.final("hex");
     const authTag = cipher.getAuthTag().toString("hex");
@@ -6419,7 +6759,7 @@ function decryptSecret(cipherText) {
       const [ivHex, authTagHex, encryptedHex] = parts;
       const iv = Buffer.from(ivHex, "hex");
       const authTag = Buffer.from(authTagHex, "hex");
-      const decipher = crypto2.createDecipheriv(ALGORITHM, getMasterKey(), iv);
+      const decipher = crypto.createDecipheriv(ALGORITHM, getMasterKey(), iv);
       decipher.setAuthTag(authTag);
       let decrypted = decipher.update(encryptedHex, "hex", "utf8");
       decrypted += decipher.final("utf8");
@@ -6436,10 +6776,232 @@ function maskSecret(secret) {
   return `${secret.slice(0, 3)}\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${secret.slice(-4)}`;
 }
 function generateWebhookSecret() {
-  return `whsec_${crypto2.randomBytes(24).toString("hex")}`;
+  return `whsec_${crypto.randomBytes(24).toString("hex")}`;
 }
 
+// server/modules/theatres/screenMetadata.store.ts
+import fs3 from "fs";
+import path3 from "path";
+var DATA_DIR = path3.resolve(process.cwd(), "server/data");
+var STORE_PATH = path3.join(DATA_DIR, "screen_metadata_store.json");
+var memoryCache = null;
+function loadStore() {
+  if (memoryCache) return memoryCache;
+  try {
+    if (!fs3.existsSync(DATA_DIR)) {
+      fs3.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs3.existsSync(STORE_PATH)) {
+      const raw = fs3.readFileSync(STORE_PATH, "utf-8");
+      memoryCache = JSON.parse(raw);
+      return memoryCache || {};
+    }
+  } catch (err) {
+    console.warn("[ScreenMetadataStore] Error loading store file, initializing empty:", err);
+  }
+  memoryCache = {};
+  return memoryCache;
+}
+function persistStore(data) {
+  memoryCache = data;
+  try {
+    if (!fs3.existsSync(DATA_DIR)) {
+      fs3.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs3.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), "utf-8");
+  } catch (err) {
+    console.error("[ScreenMetadataStore] Error persisting store file:", err);
+  }
+}
+var ScreenMetadataStore = {
+  get(screenId) {
+    const store = loadStore();
+    return store[screenId];
+  },
+  getAll() {
+    return loadStore();
+  },
+  getByTheatre(theatreId) {
+    const store = loadStore();
+    const norm = (id) => String(id).toLowerCase().replace(/^th_/, "");
+    const target = norm(theatreId);
+    return Object.values(store).filter((s) => norm(s.theatreId) === target);
+  },
+  set(screenId, partial) {
+    const store = loadStore();
+    const existing = store[screenId] || {
+      id: screenId,
+      theatreId: partial.theatreId || "",
+      name: partial.name || "Screen",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const updated = {
+      ...existing,
+      ...partial,
+      id: screenId,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    store[screenId] = updated;
+    persistStore(store);
+    return updated;
+  },
+  delete(screenId) {
+    const store = loadStore();
+    if (store[screenId]) {
+      delete store[screenId];
+      persistStore(store);
+    }
+  },
+  merge(screen) {
+    if (!screen || !screen.id) return screen;
+    const meta = ScreenMetadataStore.get(screen.id);
+    if (!meta) return screen;
+    return {
+      ...screen,
+      screenNumber: meta.screenNumber ?? screen.screenNumber,
+      screenType: meta.screenType || screen.screenType || "Dolby Atmos",
+      soundSystem: meta.soundSystem || screen.soundSystem || "Dolby Atmos 7.1",
+      projection: meta.projection || screen.projection || "4K Laser RGB",
+      capacity: meta.capacity || screen.capacity || 100,
+      facilities: meta.facilities || screen.facilities || ["Dolby Atmos", "4K Projection"],
+      seatingConfig: meta.seatingConfig || screen.seatingConfig || null,
+      status: meta.status || screen.status || "ACTIVE",
+      managerId: meta.managerId !== void 0 ? meta.managerId : screen.managerId
+    };
+  }
+};
+
+// server/modules/theatres/seatBlockStore.ts
+init_logger();
+import fs4 from "fs";
+import path4 from "path";
+import crypto2 from "crypto";
+var DATA_DIR2 = path4.resolve(process.cwd(), "server/data");
+var AUDIT_FILE = path4.join(DATA_DIR2, "seat_blocks_audit.json");
+var ACTIVE_FILE = path4.join(DATA_DIR2, "seat_blocks_active.json");
+function ensureDir() {
+  if (!fs4.existsSync(DATA_DIR2)) {
+    fs4.mkdirSync(DATA_DIR2, { recursive: true });
+  }
+}
+function keyFor(theatreId, screenId) {
+  return `${theatreId.toLowerCase().replace(/^th_/, "")}::${screenId}`;
+}
+var SeatBlockStore = class {
+  static getActiveMap(theatreId, screenId) {
+    try {
+      ensureDir();
+      if (!fs4.existsSync(ACTIVE_FILE)) return {};
+      const all = JSON.parse(fs4.readFileSync(ACTIVE_FILE, "utf-8")) || {};
+      return all[keyFor(theatreId, screenId)] || all[`${theatreId}::${screenId}`] || {};
+    } catch {
+      return {};
+    }
+  }
+  static setBlockedSeats(params) {
+    ensureDir();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const mapKey = keyFor(params.theatreId, params.screenId);
+    let allActive = {};
+    try {
+      if (fs4.existsSync(ACTIVE_FILE)) {
+        allActive = JSON.parse(fs4.readFileSync(ACTIVE_FILE, "utf-8")) || {};
+      }
+    } catch {
+      allActive = {};
+    }
+    if (!allActive[mapKey]) allActive[mapKey] = {};
+    for (const code of params.seatCodes) {
+      const upper = code.trim().toUpperCase();
+      allActive[mapKey][upper] = {
+        seatCode: upper,
+        category: params.category,
+        reason: params.reason,
+        blockedBy: params.actor,
+        blockedByRole: params.actorRole,
+        blockedAt: now
+      };
+    }
+    fs4.writeFileSync(ACTIVE_FILE, JSON.stringify(allActive, null, 2), "utf-8");
+    return this.appendAudit({
+      theatreId: params.theatreId,
+      screenId: params.screenId,
+      seatCodes: params.seatCodes.map((s) => s.trim().toUpperCase()),
+      action: "BLOCK",
+      category: params.category,
+      reason: params.reason,
+      blockedBy: params.actor,
+      blockedByRole: params.actorRole,
+      timestamp: now
+    });
+  }
+  static clearBlockedSeats(params) {
+    ensureDir();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const mapKey = keyFor(params.theatreId, params.screenId);
+    let allActive = {};
+    try {
+      if (fs4.existsSync(ACTIVE_FILE)) {
+        allActive = JSON.parse(fs4.readFileSync(ACTIVE_FILE, "utf-8")) || {};
+      }
+    } catch {
+      allActive = {};
+    }
+    if (allActive[mapKey]) {
+      for (const code of params.seatCodes) {
+        delete allActive[mapKey][code.trim().toUpperCase()];
+      }
+    }
+    fs4.writeFileSync(ACTIVE_FILE, JSON.stringify(allActive, null, 2), "utf-8");
+    return this.appendAudit({
+      theatreId: params.theatreId,
+      screenId: params.screenId,
+      seatCodes: params.seatCodes.map((s) => s.trim().toUpperCase()),
+      action: "UNBLOCK",
+      category: "MANAGEMENT",
+      reason: params.reason,
+      blockedBy: params.actor,
+      blockedByRole: params.actorRole,
+      timestamp: now
+    });
+  }
+  static appendAudit(entry) {
+    ensureDir();
+    const record = {
+      id: `SBLK-${Date.now()}-${crypto2.randomBytes(2).toString("hex")}`,
+      ...entry
+    };
+    const existing = this.getHistory(void 0, void 0, 2e3);
+    existing.unshift(record);
+    try {
+      fs4.writeFileSync(AUDIT_FILE, JSON.stringify(existing.slice(0, 2e3), null, 2), "utf-8");
+    } catch (err) {
+      logger.warn(`[SeatBlockStore] Failed writing audit: ${err.message}`);
+    }
+    return record;
+  }
+  static getHistory(theatreId, screenId, limit = 200) {
+    try {
+      ensureDir();
+      if (!fs4.existsSync(AUDIT_FILE)) return [];
+      let list = JSON.parse(fs4.readFileSync(AUDIT_FILE, "utf-8")) || [];
+      if (theatreId) {
+        const normT = theatreId.toLowerCase().replace(/^th_/, "");
+        list = list.filter((e) => e.theatreId.toLowerCase().replace(/^th_/, "") === normT);
+      }
+      if (screenId) {
+        list = list.filter((e) => e.screenId === screenId);
+      }
+      return list.slice(0, limit);
+    } catch {
+      return [];
+    }
+  }
+};
+
 // server/modules/theatres/theatreLayout.service.ts
+import fs5 from "fs";
+import path5 from "path";
 function generateAuditoriumLayout(theatreId, screenId, screenName) {
   const normName = screenName.toLowerCase();
   const isImax = normName.includes("imax") || theatreId.includes("th_2");
@@ -6627,7 +7189,7 @@ var TheatreLayoutService = class {
   /**
    * 1. Get All Screens for a Theatre with Layout & Capacity Stats
    */
-  async getTheatreScreens(theatreId) {
+  async getTheatreScreens(theatreId, allowedScreenIds) {
     const rawId = String(theatreId).trim();
     let theatre = await prisma.theatre.findFirst({
       where: {
@@ -6642,46 +7204,62 @@ var TheatreLayoutService = class {
       }
     });
     if (!theatre) {
+      try {
+        const partnersStorePath = path5.join(process.cwd(), "partners_db.json");
+        if (fs5.existsSync(partnersStorePath)) {
+          const partners = JSON.parse(fs5.readFileSync(partnersStorePath, "utf-8"));
+          const partner = partners.find((p) => p.id === rawId || p.businessName?.toLowerCase() === rawId.toLowerCase());
+          if (partner) {
+            theatre = await prisma.theatre.upsert({
+              where: { id: partner.id },
+              update: { name: partner.businessName },
+              create: {
+                id: partner.id,
+                name: partner.businessName,
+                address: `${partner.city}, ${partner.state || "Telangana"} - ${partner.pinCode || "500001"}`,
+                city: partner.city || "Hyderabad",
+                state: partner.state || "Telangana",
+                phone: partner.mobile,
+                status: "ACTIVE"
+              },
+              include: { posIntegration: true }
+            }).catch(() => null);
+          }
+        }
+      } catch (err) {
+        console.warn("[theatreLayoutService] Partner auto-sync fallback:", err);
+      }
+    }
+    if (!theatre) {
       throw new Error(`Theatre with ID '${theatreId}' not found`);
     }
-    let screens = await prisma.screen.findMany({
-      where: { theatreId: theatre.id },
+    const screenWhere = { theatreId: theatre.id };
+    if (allowedScreenIds && allowedScreenIds.length > 0) {
+      screenWhere.id = { in: allowedScreenIds };
+    }
+    const screens = await prisma.screen.findMany({
+      where: screenWhere,
       orderBy: { name: "asc" }
     });
-    if (screens.length <= 1) {
-      const existingNames = new Set(screens.map((s) => s.name.toLowerCase()));
-      if (!existingNames.has("audi 1 - dolby atmos 4k") && !existingNames.has("audi 1 (4k dolby atmos)")) {
-        const s1 = await prisma.screen.create({
-          data: {
-            theatreId: theatre.id,
-            name: "Audi 1 (IMAX Laser 4K)",
-            capacity: 172,
-            status: "ACTIVE"
-          }
-        });
-        screens.push(s1);
-      }
-      const s2 = await prisma.screen.create({
-        data: {
-          theatreId: theatre.id,
-          name: "Audi 2 (VIP Recliner Lounge)",
-          capacity: 40,
-          status: "ACTIVE"
-        }
-      });
-      screens.push(s2);
-    }
     const screenDetails = await Promise.all(
       screens.map(async (scr) => {
+        const merged = ScreenMetadataStore.merge(scr);
         const seatCount = await prisma.seat.count({ where: { screenId: scr.id } });
         return {
-          id: scr.id,
-          theatreId: scr.theatreId,
-          name: scr.name,
-          capacity: scr.capacity,
-          status: scr.status,
-          configuredSeats: seatCount,
-          hasImportedLayout: seatCount > 0,
+          id: merged.id,
+          theatreId: merged.theatreId,
+          name: merged.name,
+          screenNumber: merged.screenNumber,
+          screenType: merged.screenType || "Dolby Atmos",
+          soundSystem: merged.soundSystem || "Dolby Atmos 7.1",
+          projection: merged.projection || "4K Laser RGB",
+          capacity: merged.capacity,
+          facilities: merged.facilities,
+          seatingConfig: merged.seatingConfig,
+          status: merged.status,
+          managerId: merged.managerId,
+          configuredSeats: seatCount > 0 ? seatCount : merged.capacity,
+          hasImportedLayout: seatCount > 0 || merged.seatingConfig !== null,
           posProvider: theatre.posIntegration?.providerName || "CineVenue Native",
           posConnectionStatus: theatre.posIntegration?.connectionStatus || "DISCONNECTED",
           lastSync: theatre.posIntegration?.lastSync?.toISOString() || null
@@ -6715,12 +7293,37 @@ var TheatreLayoutService = class {
       throw new Error(`Screen '${screenId}' not found`);
     }
     const pos = screen.theatre?.posIntegration;
+    const meta = ScreenMetadataStore.get(screenId);
+    let cfg = meta?.seatingConfig || screen.seatingConfig;
+    if (typeof cfg === "string") {
+      try {
+        cfg = JSON.parse(cfg);
+      } catch {
+        cfg = null;
+      }
+    }
+    if (cfg && typeof cfg === "object" && Array.isArray(cfg.rows) && cfg.rows.length > 0) {
+      return {
+        screenId: screen.id,
+        theatreId: screen.theatreId,
+        screenName: screen.name,
+        screenType: meta?.screenType || screen.screenType || cfg.screenType || "Dolby Atmos",
+        capacity: meta?.capacity || screen.capacity || cfg.capacity || 100,
+        aisles: cfg.aisles || [3, 10],
+        rows: cfg.rows,
+        posProvider: pos?.providerName || "CineVenue Native",
+        posConnectionStatus: pos?.connectionStatus || "DISCONNECTED",
+        lastSync: pos?.lastSync?.toISOString() || null,
+        syncStatus: pos?.syncStatus || "IDLE"
+      };
+    }
     const dbSeats = await prisma.seat.findMany({
       where: { screenId },
       orderBy: { row: "asc" }
     });
     if (dbSeats.length === 0) {
       const generated = generateAuditoriumLayout(screen.theatreId, screen.id, screen.name);
+      generated.screenType = meta?.screenType || screen.screenType || generated.screenType;
       const seatsToInsert = [];
       for (const rowGroup of generated.rows) {
         for (const st of rowGroup.seats) {
@@ -6743,6 +7346,11 @@ var TheatreLayoutService = class {
           await Promise.all(seatsToInsert.map((s) => prisma.seat.create({ data: s }).catch(() => null)));
         }
       }
+      ScreenMetadataStore.set(screen.id, {
+        seatingConfig: generated,
+        capacity: generated.capacity,
+        screenType: generated.screenType
+      });
       generated.posProvider = pos?.providerName || "CineVenue Native";
       generated.posConnectionStatus = pos?.connectionStatus || "DISCONNECTED";
       generated.lastSync = pos?.lastSync?.toISOString() || null;
@@ -6755,6 +7363,138 @@ var TheatreLayoutService = class {
     layout.lastSync = pos?.lastSync?.toISOString() || null;
     layout.syncStatus = pos?.syncStatus || "IDLE";
     return layout;
+  }
+  /**
+   * Save and persist custom seating arrangement for a specific screen
+   */
+  async saveScreenSeatLayout(theatreId, screenId, layoutPayload) {
+    const screen = await prisma.screen.findUnique({
+      where: { id: screenId }
+    });
+    if (!screen) {
+      throw new Error(`Screen '${screenId}' not found`);
+    }
+    const normalize = (val) => String(val).toLowerCase().trim().replace(/^th_/, "");
+    if (normalize(screen.theatreId) !== normalize(theatreId)) {
+      throw new Error(`Screen '${screenId}' does not belong to theatre '${theatreId}'`);
+    }
+    const rows = layoutPayload.rows || [];
+    let totalSeats = 0;
+    const flatSeats = [];
+    for (const r of rows) {
+      const rowName = r.row || "A";
+      const rowCategory = r.category || "REGULAR";
+      const rowPrice = Number(r.price) || 200;
+      for (let sIdx = 0; sIdx < (r.seats || []).length; sIdx++) {
+        const s = r.seats[sIdx];
+        totalSeats++;
+        const rawCat = String(s.category || rowCategory || "REGULAR").toUpperCase();
+        let validCat = "REGULAR";
+        if (rawCat === "GOLD" || rawCat === "PLATINUM" || rawCat === "PREMIUM") validCat = "PREMIUM";
+        else if (rawCat === "RECLINER") validCat = "RECLINER";
+        else if (rawCat === "WHEELCHAIR") validCat = "WHEELCHAIR";
+        else if (rawCat === "SOFA" || rawCat === "COUPLE") validCat = "COUPLE";
+        else if (rawCat === "VIP") validCat = "VIP";
+        flatSeats.push({
+          screenId: screen.id,
+          row: rowName,
+          number: String(s.number || sIdx + 1),
+          category: validCat,
+          price: Number(s.price || rowPrice),
+          status: s.isBlocked ? "BLOCKED" : s.status === "BLOCKED" ? "BLOCKED" : "AVAILABLE"
+        });
+      }
+    }
+    const fullLayout = {
+      screenId: screen.id,
+      theatreId: screen.theatreId,
+      screenName: screen.name,
+      screenType: layoutPayload.screenType || screen.screenType || "Dolby Atmos",
+      capacity: totalSeats > 0 ? totalSeats : screen.capacity,
+      aisles: layoutPayload.aisles || [3, 10],
+      rows: layoutPayload.rows || []
+    };
+    ScreenMetadataStore.set(screen.id, {
+      seatingConfig: fullLayout,
+      capacity: totalSeats > 0 ? totalSeats : screen.capacity,
+      ...layoutPayload.screenType ? { screenType: layoutPayload.screenType } : {}
+    });
+    const updatedScreen = await prisma.screen.update({
+      where: { id: screen.id },
+      data: {
+        capacity: totalSeats > 0 ? totalSeats : screen.capacity
+      }
+    }).catch(() => screen);
+    if (flatSeats.length > 0) {
+      try {
+        await prisma.seat.deleteMany({ where: { screenId: screen.id } });
+        await prisma.seat.createMany({ data: flatSeats });
+      } catch (err) {
+        logger.warn(`Failed bulk insert of seats for screen ${screen.id}, applying row-by-row: ${err}`);
+        for (const st of flatSeats) {
+          await prisma.seat.create({ data: st }).catch(() => null);
+        }
+      }
+    }
+    return {
+      success: true,
+      message: `Screen layout permanently saved with ${totalSeats} configured seats`,
+      screen: {
+        id: updatedScreen.id,
+        name: updatedScreen.name,
+        capacity: totalSeats > 0 ? totalSeats : updatedScreen.capacity,
+        screenType: fullLayout.screenType,
+        status: updatedScreen.status
+      },
+      totalSeats,
+      rowsCount: rows.length
+    };
+  }
+  /**
+   * Get Screen Statistics for Theatre
+   */
+  async getScreenStats(theatreId) {
+    const rawId = String(theatreId).trim();
+    const theatre = await prisma.theatre.findFirst({
+      where: {
+        OR: [
+          { id: rawId },
+          { id: `th_${rawId}` },
+          { id: rawId.replace(/^th_/, "") }
+        ]
+      }
+    });
+    if (!theatre) {
+      throw new Error(`Theatre with ID '${theatreId}' not found`);
+    }
+    const screens = await prisma.screen.findMany({
+      where: { theatreId: theatre.id }
+    });
+    let totalCapacity = 0;
+    let activeScreens = 0;
+    let inactiveScreens = 0;
+    let maintenanceScreens = 0;
+    for (const s of screens) {
+      const merged = ScreenMetadataStore.merge(s);
+      totalCapacity += merged.capacity || 0;
+      const st = String(merged.status || "ACTIVE").toUpperCase();
+      if (st === "MAINTENANCE") {
+        maintenanceScreens++;
+      } else if (st === "INACTIVE") {
+        inactiveScreens++;
+      } else {
+        activeScreens++;
+      }
+    }
+    return {
+      theatreId: theatre.id,
+      theatreName: theatre.name,
+      totalScreens: screens.length,
+      activeScreens,
+      inactiveScreens,
+      maintenanceScreens,
+      totalCapacity
+    };
   }
   /**
    * 3. Sync Original Seat Map from POS Provider
@@ -6976,50 +7716,124 @@ var TheatreLayoutService = class {
     const pos = show.theatre?.posIntegration;
     const isPosIntegrated = pos?.connectionStatus === "CONNECTED" || pos?.connectionStatus === "TESTING";
     const layout = await this.getScreenSeatLayout(show.theatreId, show.screenId);
-    const bookings = await prisma.booking.findMany({
+    const [showSeats, screenSeatRows] = await Promise.all([
+      prisma.showSeat.findMany({
+        where: { showId: show.id },
+        include: { seat: true }
+      }).catch(() => []),
+      prisma.seat.findMany({
+        where: { screenId: show.screenId }
+      }).catch(() => [])
+    ]);
+    const seatById = /* @__PURE__ */ new Map();
+    for (const sr of screenSeatRows) {
+      seatById.set(sr.id, sr);
+    }
+    const showSeatByCode = /* @__PURE__ */ new Map();
+    const showSeatCodeById = /* @__PURE__ */ new Map();
+    for (const ss of showSeats) {
+      const seatObj = ss.seat || seatById.get(ss.seatId);
+      if (seatObj) {
+        const code = `${seatObj.row}${seatObj.number}`.toUpperCase();
+        showSeatByCode.set(code, ss);
+        showSeatCodeById.set(ss.id, code);
+      }
+    }
+    const rawBookings = await prisma.booking.findMany({
       where: {
         showId: show.id,
         status: { in: ["CONFIRMED", "PENDING"] }
-      },
-      include: {
-        items: {
-          include: {
-            showSeat: {
-              include: { seat: true }
-            }
-          }
-        }
       }
     });
+    const bookingIds = rawBookings.map((b) => b.id).filter(Boolean);
+    const [bTickets, bPayments, bItems] = bookingIds.length > 0 ? await Promise.all([
+      prisma.ticket.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []),
+      prisma.payment.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []),
+      prisma.bookingItem.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => [])
+    ]) : [[], [], []];
+    const ticketByBookingId = /* @__PURE__ */ new Map();
+    for (const tk of bTickets) ticketByBookingId.set(tk.bookingId, tk);
+    const paymentByBookingId = /* @__PURE__ */ new Map();
+    for (const pm of bPayments) paymentByBookingId.set(pm.bookingId, pm);
+    const itemsByBookingId = /* @__PURE__ */ new Map();
+    for (const it of bItems) {
+      const arr = itemsByBookingId.get(it.bookingId) || [];
+      arr.push(it);
+      itemsByBookingId.set(it.bookingId, arr);
+    }
     const cinevenueBookedSeats = /* @__PURE__ */ new Map();
     let totalGrossRevenue = 0;
-    for (const b of bookings) {
-      const sanitizedRef = `CV-BK-${b.bookingNumber.slice(-6)}`;
-      const source = b.posBookingId ? "POS Box Office" : "CineVenue Web";
-      for (const item of b.items) {
-        if (item.showSeat?.seat) {
-          const seatCode = `${item.showSeat.seat.row}${item.showSeat.seat.number}`;
-          cinevenueBookedSeats.set(seatCode, {
+    for (const b of rawBookings) {
+      const bookingTicket = b.ticket || ticketByBookingId.get(b.id);
+      const bookingPayment = b.payment || paymentByBookingId.get(b.id);
+      const bookingItems = Array.isArray(b.items) && b.items.length > 0 ? b.items : itemsByBookingId.get(b.id) || [];
+      const sanitizedRef = `CV-BK-${String(b.bookingNumber || b.id).slice(-6)}`;
+      let ticketMeta = null;
+      try {
+        if (bookingTicket?.scannedBy && String(bookingTicket.scannedBy).startsWith("{")) {
+          ticketMeta = JSON.parse(bookingTicket.scannedBy);
+        }
+      } catch {
+        ticketMeta = null;
+      }
+      const isPosSource = Boolean(b.posBookingId) || ticketMeta?.source === "POS" || String(b.bookingNumber || "").startsWith("POS-") || String(bookingPayment?.provider || "").startsWith("POS_");
+      const source = isPosSource ? "POS Box Office" : "CineVenue Web";
+      let matchedAnyItem = false;
+      for (const item of bookingItems) {
+        const seatCodeFromItem = item.showSeat?.seat ? `${item.showSeat.seat.row}${item.showSeat.seat.number}`.toUpperCase() : showSeatCodeById.get(item.showSeatId);
+        if (seatCodeFromItem) {
+          matchedAnyItem = true;
+          cinevenueBookedSeats.set(seatCodeFromItem, {
             bookingRef: sanitizedRef,
             source,
             updatedAt: b.updatedAt ? new Date(b.updatedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString()
           });
-          totalGrossRevenue += Number(item.price);
+          totalGrossRevenue += Number(item.price || 0);
         }
+      }
+      if (!matchedAnyItem && Array.isArray(ticketMeta?.seats) && ticketMeta.seats.length > 0) {
+        const seatPriceAvg = Number(b.totalAmount || 0) / ticketMeta.seats.length;
+        for (const sCode of ticketMeta.seats) {
+          const code = String(sCode).trim().toUpperCase().replace("-", "");
+          cinevenueBookedSeats.set(code, {
+            bookingRef: sanitizedRef,
+            source,
+            updatedAt: b.updatedAt ? new Date(b.updatedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }
+        totalGrossRevenue += Number(b.totalAmount || seatPriceAvg);
       }
     }
     const activeHolds = /* @__PURE__ */ new Set();
+    const nowTime = Date.now();
+    for (const [code, ss] of showSeatByCode.entries()) {
+      if (ss.status === "LOCKED" && ss.lockedUntil && new Date(ss.lockedUntil).getTime() > nowTime) {
+        activeHolds.add(code);
+      }
+    }
     try {
-      const lockKeys = await redis.keys(`seat_lock:${show.id}:*`);
-      for (const k of lockKeys) {
+      const [legacyLockKeys, serviceLockKeys] = await Promise.all([
+        redis.keys(`seat_lock:${show.id}:*`).catch(() => []),
+        redis.keys(`lock:show:${show.id}:seat:*`).catch(() => [])
+      ]);
+      for (const k of legacyLockKeys) {
         const parts = k.split(":");
         if (parts.length >= 3) {
-          activeHolds.add(parts[2]);
+          activeHolds.add(parts[2].toUpperCase());
+        }
+      }
+      for (const k of serviceLockKeys) {
+        const parts = k.split(":");
+        const idPart = parts[4];
+        if (idPart) {
+          const mappedCode = showSeatCodeById.get(idPart) || idPart.toUpperCase();
+          activeHolds.add(mappedCode);
         }
       }
     } catch (err) {
       logger.warn(`Redis seat lock check warning: ${err.message}`);
     }
+    const activeBlockMeta = SeatBlockStore.getActiveMap(show.theatreId, show.screenId);
     let posLiveAvailability = null;
     let isStale = false;
     let syncWarning;
@@ -7046,18 +7860,30 @@ var TheatreLayoutService = class {
     let blockedCount = 0;
     for (const rowGroup of layout.rows) {
       for (const st2 of rowGroup.seats) {
-        const code = st2.seatCode;
-        if (st2.isBlocked) {
+        const code = String(st2.seatCode).toUpperCase();
+        const dbShowSeat = showSeatByCode.get(code);
+        if (dbShowSeat?.id) {
+          st2.showSeatId = dbShowSeat.id;
+        }
+        const blockMeta = activeBlockMeta[code];
+        if (st2.isBlocked || dbShowSeat?.status === "BLOCKED" || Boolean(blockMeta)) {
+          st2.isBlocked = true;
           st2.status = "BLOCKED";
+          if (blockMeta) {
+            st2.blockedReason = blockMeta.reason;
+            st2.blockedCategory = blockMeta.category;
+            st2.blockedBy = blockMeta.blockedBy;
+            st2.blockedAt = blockMeta.blockedAt;
+          }
           blockedCount++;
           continue;
         }
         const cineBooking = cinevenueBookedSeats.get(code);
-        if (cineBooking) {
+        if (cineBooking || dbShowSeat?.status === "BOOKED" || dbShowSeat?.status === "SOLD") {
           st2.status = "BOOKED";
-          st2.bookingRef = cineBooking.bookingRef;
-          st2.bookingSource = cineBooking.source;
-          st2.lastUpdated = cineBooking.updatedAt;
+          st2.bookingRef = cineBooking?.bookingRef || `CV-SEAT-${code}`;
+          st2.bookingSource = cineBooking?.source || "Database Confirmed";
+          st2.lastUpdated = cineBooking?.updatedAt || (/* @__PURE__ */ new Date()).toISOString();
           bookedCount++;
           sellableCount++;
           continue;
@@ -7234,17 +8060,27 @@ router3.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN"), async (req, r
         status: status || "ACTIVE"
       }
     });
-    const numScreens = Math.max(1, Number(totalScreens) || 3);
+    const numScreens = Math.max(1, Number(totalScreens) || 1);
     for (let i = 1; i <= numScreens; i++) {
       try {
-        await prisma.screen.create({
+        const scr = await prisma.screen.create({
           data: {
             theatreId: theatre.id,
             name: `Screen ${i}`,
-            capacity: 150
+            capacity: 150,
+            status: "ACTIVE"
           }
         });
-      } catch {
+        ScreenMetadataStore.set(scr.id, {
+          theatreId: theatre.id,
+          name: scr.name,
+          screenNumber: i,
+          screenType: "2D",
+          capacity: 150,
+          status: "ACTIVE"
+        });
+      } catch (err) {
+        console.error(`[theatre.routes] Error creating default Screen ${i}:`, err);
       }
     }
     return res.status(201).json({
@@ -7256,30 +8092,171 @@ router3.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN"), async (req, r
     next(error);
   }
 });
-router3.post("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.post("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), async (req, res, next) => {
   try {
     const { theatreId } = req.params;
-    const { name, capacity } = req.body;
+    const {
+      name,
+      screenNumber,
+      screenType,
+      soundSystem,
+      projection,
+      capacity,
+      facilities,
+      seatingConfig,
+      status,
+      managerId
+    } = req.body;
+    if (!name) {
+      return res.status(400).json({ success: false, message: "Screen name is required" });
+    }
+    let sNum = screenNumber ? Number(screenNumber) : void 0;
+    if (!sNum) {
+      const existingScreens = await prisma.screen.findMany({ where: { theatreId } }).catch(() => []);
+      sNum = (existingScreens?.length || 0) + 1;
+    }
+    const validStatus = status === "INACTIVE" || status === "MAINTENANCE" ? status : "ACTIVE";
+    const dbStatus = validStatus === "MAINTENANCE" ? "INACTIVE" : validStatus;
     const screen = await prisma.screen.create({
       data: {
         theatreId,
-        name,
-        capacity: Number(capacity) || 100
+        name: String(name).trim(),
+        capacity: Number(capacity) || 100,
+        status: dbStatus
       }
     });
+    ScreenMetadataStore.set(screen.id, {
+      theatreId,
+      name: screen.name,
+      screenNumber: sNum,
+      screenType: screenType || "Dolby Atmos",
+      soundSystem: soundSystem || "Dolby Atmos 7.1",
+      projection: projection || "4K Laser RGB",
+      capacity: Number(capacity) || 100,
+      facilities: facilities ? Array.isArray(facilities) ? facilities : [facilities] : ["Dolby Atmos", "4K Projection"],
+      seatingConfig: seatingConfig || null,
+      status: validStatus,
+      managerId: managerId || null
+    });
+    if (seatingConfig && typeof seatingConfig === "object") {
+      await theatreLayoutService.saveScreenSeatLayout(theatreId, screen.id, seatingConfig).catch(() => null);
+    }
+    const mergedScreen = ScreenMetadataStore.merge(screen);
     return res.status(201).json({
       success: true,
       message: "Screen created successfully",
-      data: { screen }
+      data: { screen: mergedScreen }
     });
   } catch (error) {
     next(error);
   }
 });
-router3.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.get("/:theatreId/screens/stats", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
   try {
     const { theatreId } = req.params;
-    const result = await theatreLayoutService.getTheatreScreens(theatreId);
+    const stats = await theatreLayoutService.getScreenStats(theatreId);
+    return res.json({
+      success: true,
+      data: { stats }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router3.put("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req, res, next) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const {
+      name,
+      screenNumber,
+      screenType,
+      soundSystem,
+      projection,
+      capacity,
+      facilities,
+      seatingConfig,
+      status,
+      managerId
+    } = req.body;
+    const existingScreen = await prisma.screen.findUnique({ where: { id: screenId } });
+    if (!existingScreen || existingScreen.theatreId !== theatreId) {
+      throw new NotFoundError("Screen", screenId);
+    }
+    const validStatus = status !== void 0 ? status === "INACTIVE" || status === "MAINTENANCE" ? status : "ACTIVE" : void 0;
+    const dbUpdateData = {};
+    if (name !== void 0) dbUpdateData.name = String(name).trim();
+    if (capacity !== void 0) dbUpdateData.capacity = Number(capacity);
+    if (validStatus !== void 0) dbUpdateData.status = validStatus === "MAINTENANCE" ? "INACTIVE" : validStatus;
+    let updatedScreen = existingScreen;
+    if (Object.keys(dbUpdateData).length > 0) {
+      updatedScreen = await prisma.screen.update({
+        where: { id: screenId },
+        data: dbUpdateData
+      }).catch(() => existingScreen);
+    }
+    const metaUpdate = {};
+    if (name !== void 0) metaUpdate.name = String(name).trim();
+    if (screenNumber !== void 0) metaUpdate.screenNumber = Number(screenNumber);
+    if (screenType !== void 0) metaUpdate.screenType = screenType;
+    if (soundSystem !== void 0) metaUpdate.soundSystem = soundSystem;
+    if (projection !== void 0) metaUpdate.projection = projection;
+    if (capacity !== void 0) metaUpdate.capacity = Number(capacity);
+    if (facilities !== void 0) metaUpdate.facilities = Array.isArray(facilities) ? facilities : [facilities];
+    if (seatingConfig !== void 0) metaUpdate.seatingConfig = seatingConfig;
+    if (validStatus !== void 0) metaUpdate.status = validStatus;
+    if (managerId !== void 0) metaUpdate.managerId = managerId;
+    ScreenMetadataStore.set(screenId, metaUpdate);
+    if (seatingConfig && typeof seatingConfig === "object") {
+      await theatreLayoutService.saveScreenSeatLayout(theatreId, screenId, seatingConfig).catch(() => null);
+    }
+    const mergedScreen = ScreenMetadataStore.merge(updatedScreen);
+    return res.json({
+      success: true,
+      message: "Screen updated successfully",
+      data: { screen: mergedScreen }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router3.delete("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req, res, next) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const existingScreen = await prisma.screen.findUnique({ where: { id: screenId } });
+    if (!existingScreen || existingScreen.theatreId !== theatreId) {
+      throw new NotFoundError("Screen", screenId);
+    }
+    const activeShowsCount = await prisma.show.count({
+      where: { screenId, startTime: { gte: /* @__PURE__ */ new Date() } }
+    });
+    if (activeShowsCount > 0) {
+      await prisma.screen.update({
+        where: { id: screenId },
+        data: { status: "INACTIVE" }
+      });
+      return res.json({
+        success: true,
+        message: "Screen deactivated to preserve scheduled shows",
+        deactivated: true
+      });
+    }
+    await prisma.seat.deleteMany({ where: { screenId } });
+    await prisma.screen.delete({ where: { id: screenId } });
+    ScreenMetadataStore.delete(screenId);
+    return res.json({
+      success: true,
+      message: "Screen retired and removed successfully"
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router3.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER", "STAFF"), authorizeTheatre("theatreId"), async (req, res, next) => {
+  try {
+    const { theatreId } = req.params;
+    const isScreenMgr = req.user?.role === "SCREEN_MANAGER";
+    const allowedScreens = isScreenMgr ? Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean) : void 0;
+    const result = await theatreLayoutService.getTheatreScreens(theatreId, allowedScreens);
     return res.json({
       success: true,
       data: result
@@ -7288,7 +8265,7 @@ router3.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN
     next(error);
   }
 });
-router3.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req, res, next) => {
   try {
     const { theatreId, screenId } = req.params;
     const layout = await theatreLayoutService.getScreenSeatLayout(theatreId, screenId);
@@ -7300,7 +8277,16 @@ router3.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUP
     next(error);
   }
 });
-router3.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.put("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req, res, next) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const result = await theatreLayoutService.saveScreenSeatLayout(theatreId, screenId, req.body);
+    return res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+router3.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req, res, next) => {
   try {
     const { theatreId, screenId } = req.params;
     const result = await theatreLayoutService.syncScreenLayoutFromPos(theatreId, screenId);
@@ -7312,15 +8298,26 @@ router3.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authoriz
     next(error);
   }
 });
-router3.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
   try {
     const { theatreId } = req.params;
     const { date, screenId } = req.query;
-    const shows = await theatreLayoutService.getTheatreShows(
+    const isScreenMgr = req.user?.role === "SCREEN_MANAGER";
+    const assignedScreens = isScreenMgr ? Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean) : null;
+    if (isScreenMgr && screenId && assignedScreens && !assignedScreens.includes(String(screenId))) {
+      return res.status(403).json({
+        success: false,
+        error: { code: "FORBIDDEN", message: `Access denied. Screen '${screenId}' is not assigned to this Screen Manager.` }
+      });
+    }
+    let shows = await theatreLayoutService.getTheatreShows(
       theatreId,
       date ? String(date) : void 0,
       screenId ? String(screenId) : void 0
     );
+    if (isScreenMgr && assignedScreens) {
+      shows = shows.filter((s) => assignedScreens.includes(s.screenId));
+    }
     return res.json({
       success: true,
       count: shows.length,
@@ -7330,9 +8327,19 @@ router3.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN",
     next(error);
   }
 });
-router3.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
   try {
     const { theatreId, showId } = req.params;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const showRec = await prisma.show.findUnique({ where: { id: showId } });
+      const assigned = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+      if (showRec && !assigned.includes(showRec.screenId)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Access denied. Cannot view seat status for an unassigned screen." }
+        });
+      }
+    }
     const result = await theatreLayoutService.getShowSeatStatus(theatreId, showId);
     return res.json({
       success: true,
@@ -7342,9 +8349,19 @@ router3.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SU
     next(error);
   }
 });
-router3.post("/:theatreId/shows/:showId/refresh-availability", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
+router3.post("/:theatreId/shows/:showId/refresh-availability", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req, res, next) => {
   try {
     const { theatreId, showId } = req.params;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const showRec = await prisma.show.findUnique({ where: { id: showId } });
+      const assigned = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+      if (showRec && !assigned.includes(showRec.screenId)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Access denied. Cannot refresh availability for an unassigned screen." }
+        });
+      }
+    }
     const result = await theatreLayoutService.getShowSeatStatus(theatreId, showId);
     return res.json({
       success: true,
@@ -7355,7 +8372,7 @@ router3.post("/:theatreId/shows/:showId/refresh-availability", authenticate, aut
     next(error);
   }
 });
-router3.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req, res, next) => {
+router3.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req, res, next) => {
   try {
     const { theatreId } = req.params;
     const accounts = await prisma.theatreBankAccount.findMany({
@@ -7449,8 +8466,8 @@ var theatre_routes_default = router3;
 
 // server/modules/theatres/theatreManagerOperations.routes.ts
 import { Router as Router4 } from "express";
-import fs3 from "fs";
-import path3 from "path";
+import fs6 from "fs";
+import path6 from "path";
 var theatreManagerOperationsRouter = Router4();
 theatreManagerOperationsRouter.use((req, res, next) => {
   if (!req.path.includes("/operations")) {
@@ -7478,12 +8495,12 @@ theatreManagerOperationsRouter.param("theatreId", (req, res, next, theatreId) =>
   }
   next();
 });
-var OPERATIONS_STORE_DIR = path3.resolve(process.cwd(), "server/data");
-var OPERATIONS_STORE_PATH = path3.join(OPERATIONS_STORE_DIR, "theatre_operations_store.json");
-function loadStore() {
+var OPERATIONS_STORE_DIR = path6.resolve(process.cwd(), "server/data");
+var OPERATIONS_STORE_PATH = path6.join(OPERATIONS_STORE_DIR, "theatre_operations_store.json");
+function loadStore2() {
   try {
-    if (fs3.existsSync(OPERATIONS_STORE_PATH)) {
-      return JSON.parse(fs3.readFileSync(OPERATIONS_STORE_PATH, "utf-8"));
+    if (fs6.existsSync(OPERATIONS_STORE_PATH)) {
+      return JSON.parse(fs6.readFileSync(OPERATIONS_STORE_PATH, "utf-8"));
     }
   } catch (err) {
     console.error("[THEATRE_OPERATIONS_STORE_READ_ERROR]", err);
@@ -7640,26 +8657,24 @@ function loadStore() {
         details: { screenName: "Audi 1", seatNumber: "E-12", reason: "Recliner mechanical repair" }
       }
     ],
-    supportTickets: [],
-    accessibilityRequests: [],
-    customerComplaints: []
+    supportTickets: []
   };
   saveStore(seed);
   return seed;
 }
 function saveStore(store) {
   try {
-    if (!fs3.existsSync(OPERATIONS_STORE_DIR)) {
-      fs3.mkdirSync(OPERATIONS_STORE_DIR, { recursive: true });
+    if (!fs6.existsSync(OPERATIONS_STORE_DIR)) {
+      fs6.mkdirSync(OPERATIONS_STORE_DIR, { recursive: true });
     }
-    fs3.writeFileSync(OPERATIONS_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+    fs6.writeFileSync(OPERATIONS_STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
   } catch (err) {
     console.error("[THEATRE_OPERATIONS_STORE_WRITE_ERROR]", err);
   }
 }
 theatreManagerOperationsRouter.get("/:theatreId/operations/live-status", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const tasks = store.tasks.filter((t) => t.theatreId === String(theatreId));
   const pendingTasks = tasks.filter((t) => t.status === "PENDING" || t.status === "IN_PROGRESS").length;
   const approvals = store.approvals.filter((a) => a.theatreId === String(theatreId));
@@ -7707,7 +8722,7 @@ theatreManagerOperationsRouter.get("/:theatreId/operations/live-status", (req, r
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/tasks", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const tasks = store.tasks.filter((t) => t.theatreId === String(theatreId));
   return res.json({ success: true, count: tasks.length, data: { tasks } });
 });
@@ -7717,7 +8732,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/tasks", (req, res) =
   if (!title) {
     return res.status(400).json({ success: false, error: "Task title is required" });
   }
-  const store = loadStore();
+  const store = loadStore2();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const newTask = {
     id: `task_${Date.now()}_${Math.floor(Math.random() * 1e3)}`,
@@ -7751,7 +8766,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/tasks", (req, res) =
 theatreManagerOperationsRouter.patch("/:theatreId/operations/tasks/:taskId", (req, res) => {
   const { theatreId, taskId } = req.params;
   const { status, incidentNotes, escalationReason, assignedTo } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const idx = store.tasks.findIndex((t) => t.id === taskId && t.theatreId === String(theatreId));
   if (idx === -1) {
     return res.status(404).json({ success: false, error: "Task not found" });
@@ -7779,7 +8794,7 @@ theatreManagerOperationsRouter.patch("/:theatreId/operations/tasks/:taskId", (re
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/approvals", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const approvals = store.approvals.filter((a) => a.theatreId === String(theatreId));
   return res.json({ success: true, count: approvals.length, data: { approvals } });
 });
@@ -7789,7 +8804,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/approvals", (req, re
   if (!type || !details?.reason) {
     return res.status(400).json({ success: false, error: "Approval type and justification reason are required" });
   }
-  const store = loadStore();
+  const store = loadStore2();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const newApproval = {
     id: `appr_${Date.now()}_${Math.floor(Math.random() * 1e3)}`,
@@ -7827,7 +8842,7 @@ theatreManagerOperationsRouter.patch("/:theatreId/operations/approvals/:approval
   if (!["APPROVED", "REJECTED", "CANCELLED"].includes(status)) {
     return res.status(400).json({ success: false, error: "Invalid status" });
   }
-  const store = loadStore();
+  const store = loadStore2();
   const idx = store.approvals.findIndex((a) => a.id === approvalId && a.theatreId === String(theatreId));
   if (idx === -1) {
     return res.status(404).json({ success: false, error: "Approval request not found" });
@@ -7852,14 +8867,14 @@ theatreManagerOperationsRouter.patch("/:theatreId/operations/approvals/:approval
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/checklists", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const checklists = store.checklists.filter((c) => c.theatreId === String(theatreId));
   return res.json({ success: true, data: { checklists } });
 });
 theatreManagerOperationsRouter.post("/:theatreId/operations/checklists", (req, res) => {
   const { theatreId } = req.params;
   const { type, items, screenName, completedBy, signOffManager, outstandingIssues } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const checklist = {
     id: `chk_${Date.now()}`,
@@ -7890,14 +8905,14 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/checklists", (req, r
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/shifts", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const shifts = store.shifts.filter((s) => s.theatreId === String(theatreId));
   return res.json({ success: true, data: { shifts } });
 });
 theatreManagerOperationsRouter.post("/:theatreId/operations/shifts", (req, res) => {
   const { theatreId } = req.params;
   const { cashierName, counterNumber, shiftType, openingFloat, notes } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const shift = {
     id: `shift_${Date.now()}`,
@@ -7929,7 +8944,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/shifts", (req, res) 
 theatreManagerOperationsRouter.post("/:theatreId/operations/shifts/:id/close", (req, res) => {
   const { theatreId, id } = req.params;
   const { closingCashActual, managerSignOff, notes } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const shift = store.shifts.find((s) => s.id === id && s.theatreId === String(theatreId));
   if (!shift) {
     return res.status(404).json({ success: false, error: "Shift not found" });
@@ -7965,14 +8980,14 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/shifts/:id/close", (
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/audit-logs", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const auditLogs = store.auditLogs.filter((l) => l.theatreId === String(theatreId));
   return res.json({ success: true, count: auditLogs.length, data: { auditLogs } });
 });
 theatreManagerOperationsRouter.post("/:theatreId/operations/audit-logs", (req, res) => {
   const { theatreId } = req.params;
   const { action, category, performedBy, userRole, details } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const newLog = {
     id: `log_${Date.now()}_${Math.floor(Math.random() * 1e3)}`,
     theatreId: String(theatreId),
@@ -8024,7 +9039,7 @@ theatreManagerOperationsRouter.get("/:theatreId/operations/dcr", (req, res) => {
 theatreManagerOperationsRouter.post("/:theatreId/operations/support", (req, res) => {
   const { theatreId } = req.params;
   const { subject, description, priority, category, reportedBy } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const ticket = {
     id: `TKT-${Math.floor(1e5 + Math.random() * 9e5)}`,
     theatreId: String(theatreId),
@@ -8224,14 +9239,14 @@ theatreManagerOperationsRouter.get("/:theatreId/operations/facilities", (req, re
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/accessibility-requests", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const list = (store.accessibilityRequests || []).filter((r) => r.theatreId === String(theatreId));
   return res.json({ success: true, count: list.length, data: { requests: list } });
 });
 theatreManagerOperationsRouter.post("/:theatreId/operations/accessibility-requests", (req, res) => {
   const { theatreId } = req.params;
   const { customerName, assistanceType, screenName, seatNumber, notes } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   if (!store.accessibilityRequests) store.accessibilityRequests = [];
   const newReq = {
     id: `acc_${Date.now()}`,
@@ -8251,7 +9266,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/accessibility-reques
 theatreManagerOperationsRouter.patch("/:theatreId/operations/accessibility-requests/:id", (req, res) => {
   const { theatreId, id } = req.params;
   const { status, assignedStaff } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const item = (store.accessibilityRequests || []).find((r) => r.id === id && r.theatreId === String(theatreId));
   if (!item) return res.status(404).json({ success: false, error: "Request not found" });
   if (status) item.status = status;
@@ -8261,14 +9276,14 @@ theatreManagerOperationsRouter.patch("/:theatreId/operations/accessibility-reque
 });
 theatreManagerOperationsRouter.get("/:theatreId/operations/customer-complaints", (req, res) => {
   const { theatreId } = req.params;
-  const store = loadStore();
+  const store = loadStore2();
   const list = (store.customerComplaints || []).filter((c) => c.theatreId === String(theatreId));
   return res.json({ success: true, count: list.length, data: { complaints: list } });
 });
 theatreManagerOperationsRouter.post("/:theatreId/operations/customer-complaints", (req, res) => {
   const { theatreId } = req.params;
   const { patronName, category, screenName, seatNumber, details, loggedBy } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   if (!store.customerComplaints) store.customerComplaints = [];
   const newComp = {
     id: `cmp_${Date.now()}`,
@@ -8289,7 +9304,7 @@ theatreManagerOperationsRouter.post("/:theatreId/operations/customer-complaints"
 theatreManagerOperationsRouter.patch("/:theatreId/operations/customer-complaints/:id", (req, res) => {
   const { theatreId, id } = req.params;
   const { status, resolutionNotes } = req.body;
-  const store = loadStore();
+  const store = loadStore2();
   const item = (store.customerComplaints || []).find((c) => c.id === id && c.theatreId === String(theatreId));
   if (!item) return res.status(404).json({ success: false, error: "Complaint not found" });
   if (status) item.status = status;
@@ -8298,491 +9313,12 @@ theatreManagerOperationsRouter.patch("/:theatreId/operations/customer-complaints
   return res.json({ success: true, data: { complaint: item } });
 });
 
-// server/modules/shows/show.routes.ts
+// server/modules/theatres/theatreAdvancedOps.routes.ts
 init_database();
 import { Router as Router5 } from "express";
-var router4 = Router5();
-function parseKolkataDateRange(dateStr) {
-  const targetDate = dateStr ? String(dateStr).trim() : "Today";
-  const now = /* @__PURE__ */ new Date();
-  const kolkataFormatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  });
-  const todayKolkata = kolkataFormatter.format(now);
-  let formattedDate = todayKolkata;
-  if (targetDate.toLowerCase() === "today") {
-    formattedDate = todayKolkata;
-  } else if (targetDate.toLowerCase() === "tomorrow") {
-    const tomorrowMs = now.getTime() + 24 * 60 * 60 * 1e3;
-    formattedDate = kolkataFormatter.format(new Date(tomorrowMs));
-  } else if (/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
-    formattedDate = targetDate;
-  }
-  const startOfDay = /* @__PURE__ */ new Date(`${formattedDate}T00:00:00+05:30`);
-  const endOfDay = /* @__PURE__ */ new Date(`${formattedDate}T23:59:59.999+05:30`);
-  return { formattedDate, startOfDay, endOfDay };
-}
-router4.get("/", async (req, res, next) => {
-  try {
-    const { movieId, movieTitle, theatreId, theatreName, date, city, cityId } = req.query;
-    const { formattedDate, startOfDay, endOfDay } = parseKolkataDateRange(date);
-    let finalMovieId = movieId ? String(movieId) : void 0;
-    if (finalMovieId) {
-      const mv = await prisma.movie.findFirst({
-        where: {
-          OR: [
-            { id: finalMovieId },
-            { title: { equals: finalMovieId, mode: "insensitive" } }
-          ]
-        }
-      });
-      if (mv) finalMovieId = mv.id;
-    } else if (movieTitle) {
-      const mv = await prisma.movie.findFirst({
-        where: { title: { equals: String(movieTitle), mode: "insensitive" } }
-      });
-      if (mv) finalMovieId = mv.id;
-    }
-    let finalTheatreId = theatreId ? String(theatreId) : void 0;
-    if (finalTheatreId) {
-      const th = await prisma.theatre.findFirst({
-        where: {
-          OR: [
-            { id: finalTheatreId },
-            { name: { equals: finalTheatreId, mode: "insensitive" } }
-          ]
-        }
-      });
-      if (th) finalTheatreId = th.id;
-    } else if (theatreName) {
-      const th = await prisma.theatre.findFirst({
-        where: { name: { equals: String(theatreName), mode: "insensitive" } }
-      });
-      if (th) finalTheatreId = th.id;
-    }
-    const targetCity = city || cityId ? String(city || cityId).trim() : void 0;
-    const isAllCities = !targetCity || targetCity.toLowerCase() === "all cities" || targetCity.toLowerCase() === "all";
-    const shows = await prisma.show.findMany({
-      where: {
-        ...finalMovieId ? { movieId: finalMovieId } : {},
-        ...finalTheatreId ? { theatreId: finalTheatreId } : {},
-        startTime: { gte: startOfDay, lte: endOfDay },
-        status: "ACTIVE",
-        theatre: {
-          status: "ACTIVE",
-          ...!isAllCities ? { city: { equals: targetCity, mode: "insensitive" } } : {}
-        },
-        screen: {
-          status: "ACTIVE"
-        }
-      },
-      include: {
-        movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
-        theatre: { select: { id: true, name: true, city: true, address: true } },
-        screen: { select: { id: true, name: true, capacity: true } }
-      },
-      orderBy: { startTime: "asc" }
-    });
-    const theatreMap = /* @__PURE__ */ new Map();
-    for (const s of shows) {
-      if (!s.theatre) continue;
-      const tId = s.theatre.id;
-      if (!theatreMap.has(tId)) {
-        theatreMap.set(tId, {
-          theatreId: s.theatre.id,
-          theatreName: s.theatre.name,
-          cityId: s.theatre.city,
-          city: s.theatre.city,
-          address: s.theatre.address,
-          shows: []
-        });
-      }
-      const st = new Date(s.startTime);
-      const timeSlot = st.toLocaleTimeString("en-US", {
-        timeZone: "Asia/Kolkata",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true
-      });
-      theatreMap.get(tId).shows.push({
-        showId: s.id,
-        screenId: s.screenId,
-        screenName: s.screen?.name,
-        showStartAt: s.startTime.toISOString(),
-        showEndAt: s.endTime.toISOString(),
-        timeSlot,
-        language: s.language,
-        format: s.format,
-        showStatus: s.status,
-        bookingEligible: true,
-        bookingBlockedReason: "NONE"
-      });
-    }
-    const groupedTheatres = Array.from(theatreMap.values()).sort(
-      (a, b) => a.theatreName.localeCompare(b.theatreName)
-    );
-    const isPaginated = req.query.page !== void 0 || req.query.limit !== void 0;
-    const pageNum = Math.max(1, parseInt(req.query.page) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
-    const total = shows.length;
-    const totalPages = Math.ceil(total / limitNum);
-    const paginatedShows = isPaginated ? shows.slice((pageNum - 1) * limitNum, pageNum * limitNum) : shows;
-    const responsePayload = {
-      success: true,
-      count: paginatedShows.length,
-      data: {
-        shows: paginatedShows,
-        theatres: groupedTheatres,
-        movieId: finalMovieId,
-        city: targetCity,
-        date: formattedDate
-      }
-    };
-    if (isPaginated) {
-      responsePayload.pagination = {
-        page: pageNum,
-        limit: limitNum,
-        total,
-        totalPages,
-        hasNextPage: pageNum < totalPages,
-        hasPrevPage: pageNum > 1
-      };
-    }
-    return res.json(responsePayload);
-  } catch (error) {
-    next(error);
-  }
-});
-router4.get("/theatres-and-showtimes", async (req, res, next) => {
-  try {
-    const { movieId, movieTitle, city, cityId, date } = req.query;
-    const { formattedDate, startOfDay, endOfDay } = parseKolkataDateRange(date);
-    let finalMovieId = movieId ? String(movieId) : void 0;
-    if (finalMovieId) {
-      const mv = await prisma.movie.findFirst({
-        where: {
-          OR: [
-            { id: finalMovieId },
-            { title: { equals: finalMovieId, mode: "insensitive" } }
-          ]
-        }
-      });
-      if (mv) finalMovieId = mv.id;
-    } else if (movieTitle) {
-      const mv = await prisma.movie.findFirst({
-        where: { title: { equals: String(movieTitle), mode: "insensitive" } }
-      });
-      if (mv) finalMovieId = mv.id;
-    }
-    const targetCity = city || cityId ? String(city || cityId).trim() : void 0;
-    const isAllCities = !targetCity || targetCity.toLowerCase() === "all cities" || targetCity.toLowerCase() === "all";
-    const shows = await prisma.show.findMany({
-      where: {
-        ...finalMovieId ? { movieId: finalMovieId } : {},
-        startTime: { gte: startOfDay, lte: endOfDay },
-        status: "ACTIVE",
-        theatre: {
-          status: "ACTIVE",
-          ...!isAllCities ? { city: { equals: targetCity, mode: "insensitive" } } : {}
-        },
-        screen: {
-          status: "ACTIVE"
-        }
-      },
-      include: {
-        movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
-        theatre: { select: { id: true, name: true, city: true, address: true } },
-        screen: { select: { id: true, name: true, capacity: true } }
-      },
-      orderBy: { startTime: "asc" }
-    });
-    const theatreMap = /* @__PURE__ */ new Map();
-    for (const s of shows) {
-      if (!s.theatre) continue;
-      const tId = s.theatre.id;
-      if (!theatreMap.has(tId)) {
-        theatreMap.set(tId, {
-          theatreId: s.theatre.id,
-          theatreName: s.theatre.name,
-          cityId: s.theatre.city,
-          city: s.theatre.city,
-          shows: []
-        });
-      }
-      const st = new Date(s.startTime);
-      const timeSlot = st.toLocaleTimeString("en-US", {
-        timeZone: "Asia/Kolkata",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true
-      });
-      theatreMap.get(tId).shows.push({
-        showId: s.id,
-        screenId: s.screenId,
-        screenName: s.screen?.name,
-        showStartAt: s.startTime.toISOString(),
-        showEndAt: s.endTime.toISOString(),
-        showStatus: s.status,
-        timeSlot,
-        bookingEligible: true,
-        bookingBlockedReason: "NONE"
-      });
-    }
-    const theatres = Array.from(theatreMap.values()).sort(
-      (a, b) => a.theatreName.localeCompare(b.theatreName)
-    );
-    return res.json({
-      success: true,
-      data: {
-        movieId: finalMovieId,
-        cityId: targetCity,
-        date: formattedDate,
-        theatres
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router4.get("/:id/seats", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const show = await prisma.show.findUnique({
-      where: { id },
-      include: {
-        movie: true,
-        theatre: true,
-        screen: true,
-        showSeats: {
-          include: { seat: true }
-        }
-      }
-    });
-    if (!show) {
-      throw new NotFoundError("Show", id);
-    }
-    const now = /* @__PURE__ */ new Date();
-    const seats = show.showSeats.map((ss) => {
-      let isAvailable = ss.status === "AVAILABLE";
-      if (ss.status === "LOCKED" && ss.lockedUntil && ss.lockedUntil < now) {
-        isAvailable = true;
-      }
-      return {
-        showSeatId: ss.id,
-        seatId: ss.seatId,
-        row: ss.seat.row,
-        number: ss.seat.number,
-        category: ss.seat.category,
-        price: Number(ss.price),
-        status: isAvailable ? "AVAILABLE" : ss.status,
-        lockedUntil: ss.lockedUntil
-      };
-    });
-    return res.json({
-      success: true,
-      data: {
-        show: {
-          id: show.id,
-          movieTitle: show.movie?.title,
-          theatreName: show.theatre.name,
-          screenName: show.screen.name,
-          startTime: show.startTime,
-          language: show.language,
-          format: show.format
-        },
-        seats
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router4.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), async (req, res, next) => {
-  try {
-    const { theatreId, screenId, movieId, startTime, endTime, language, format, movieTitle, theatreName, timeSlot, date } = req.body;
-    let finalTheatreId = theatreId;
-    let finalScreenId = screenId;
-    let finalMovieId = movieId;
-    if (!finalTheatreId && theatreName) {
-      const th = await prisma.theatre.findFirst({
-        where: { name: theatreName }
-      });
-      if (th) finalTheatreId = th.id;
-    }
-    if (!finalMovieId && movieTitle) {
-      const mv = await prisma.movie.findFirst({
-        where: { title: movieTitle }
-      });
-      if (mv) finalMovieId = mv.id;
-    }
-    if (!finalTheatreId) {
-      const firstTheatre = await prisma.theatre.findFirst();
-      if (firstTheatre) finalTheatreId = firstTheatre.id;
-    }
-    if (!finalScreenId && finalTheatreId) {
-      const scr = await prisma.screen.findFirst({
-        where: { theatreId: finalTheatreId }
-      });
-      if (scr) {
-        finalScreenId = scr.id;
-      } else {
-        const newScr = await prisma.screen.create({
-          data: {
-            theatreId: finalTheatreId,
-            name: "Screen 1",
-            capacity: 150
-          }
-        });
-        finalScreenId = newScr.id;
-      }
-    }
-    let startDt = /* @__PURE__ */ new Date();
-    const rawTime = String(startTime || timeSlot || "7:30 PM").trim();
-    if (rawTime.includes(":") && (rawTime.toUpperCase().includes("AM") || rawTime.toUpperCase().includes("PM"))) {
-      const parts = rawTime.split(/\s+/);
-      const timeParts = parts[0].split(":");
-      let hours = parseInt(timeParts[0], 10);
-      const minutes = parseInt(timeParts[1] || "0", 10);
-      const ampm = (parts[1] || "").toUpperCase();
-      if (ampm === "PM" && hours < 12) hours += 12;
-      if (ampm === "AM" && hours === 12) hours = 0;
-      startDt.setHours(hours, minutes, 0, 0);
-    } else if (!isNaN(Date.parse(rawTime))) {
-      startDt = new Date(rawTime);
-    }
-    const endDt = endTime ? new Date(endTime) : new Date(startDt.getTime() + 2.5 * 60 * 60 * 1e3);
-    const show = await prisma.show.create({
-      data: {
-        theatreId: finalTheatreId,
-        screenId: finalScreenId,
-        movieId: finalMovieId || null,
-        startTime: startDt,
-        endTime: endDt,
-        language: language || "English",
-        format: format || "2D",
-        status: "ACTIVE"
-      }
-    });
-    return res.status(201).json({
-      success: true,
-      message: "Show created successfully",
-      data: { show }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router4.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    let targetId = id;
-    let existing = await prisma.show.findUnique({ where: { id } });
-    if (!existing) {
-      existing = await prisma.show.findFirst({
-        where: {
-          OR: [{ id }, { id: `shw_${id}` }]
-        }
-      });
-      if (existing) targetId = existing.id;
-    }
-    const updateData = {};
-    if (req.body.status) updateData.status = req.body.status;
-    if (req.body.language) updateData.language = req.body.language;
-    if (req.body.format) updateData.format = req.body.format;
-    if (req.body.timeSlot || req.body.startTime || req.body.date) {
-      const datePart = req.body.date && req.body.date !== "Today" ? req.body.date : (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-      const slotStr = String(req.body.timeSlot || req.body.startTime || "07:30 PM").toUpperCase();
-      let hours = 19;
-      let minutes = 30;
-      const match = slotStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-      if (match) {
-        hours = parseInt(match[1], 10);
-        minutes = parseInt(match[2], 10);
-        const ampm = match[3]?.toUpperCase();
-        if (ampm === "PM" && hours < 12) hours += 12;
-        if (ampm === "AM" && hours === 12) hours = 0;
-      }
-      const isoHours = String(hours).padStart(2, "0");
-      const isoMinutes = String(minutes).padStart(2, "0");
-      updateData.startTime = `${datePart}T${isoHours}:${isoMinutes}:00`;
-      let endHours = hours + 2;
-      let endMinutes = minutes + 30;
-      if (endMinutes >= 60) {
-        endHours += Math.floor(endMinutes / 60);
-        endMinutes %= 60;
-      }
-      if (endHours >= 24) endHours %= 24;
-      updateData.endTime = `${datePart}T${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}:00`;
-    }
-    if (req.body.movieId) {
-      updateData.movieId = req.body.movieId;
-    } else if (req.body.movieTitle) {
-      const mov = await prisma.movie.findFirst({ where: { title: req.body.movieTitle } });
-      if (mov) updateData.movieId = mov.id;
-    }
-    if (req.body.theatreId) {
-      updateData.theatreId = req.body.theatreId;
-    } else if (req.body.theatreName) {
-      const th = await prisma.theatre.findFirst({ where: { name: req.body.theatreName } });
-      if (th) updateData.theatreId = th.id;
-    }
-    if (req.body.price || req.body.pricePerSeat) {
-      const newPrice = Number(req.body.price || req.body.pricePerSeat);
-      if (!isNaN(newPrice) && newPrice > 0) {
-        await prisma.showSeat.updateMany({
-          where: { showId: targetId },
-          data: { price: newPrice }
-        }).catch(() => {
-        });
-      }
-    }
-    const show = await prisma.show.update({
-      where: { id: targetId },
-      data: updateData
-    });
-    return res.json({
-      success: true,
-      message: "Show updated successfully",
-      data: { show }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router4.delete("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    let targetId = id;
-    let existing = await prisma.show.findUnique({ where: { id } });
-    if (!existing) {
-      existing = await prisma.show.findFirst({
-        where: {
-          OR: [{ id }, { id: `shw_${id}` }]
-        }
-      });
-      if (existing) targetId = existing.id;
-    }
-    await prisma.show.update({
-      where: { id: targetId },
-      data: { status: "CANCELLED" }
-    }).catch(async () => {
-      await prisma.show.delete({ where: { id: targetId } });
-    });
-    return res.json({
-      success: true,
-      message: "Show cancelled successfully"
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-var show_routes_default = router4;
-
-// server/modules/bookings/booking.routes.ts
-import { Router as Router6 } from "express";
+import fs11 from "fs";
+import path11 from "path";
+import crypto5 from "crypto";
 
 // server/modules/bookings/booking.service.ts
 init_database();
@@ -9633,14 +10169,14 @@ var posIntegrationService = new PosIntegrationService();
 // server/services/pricing.service.ts
 init_database();
 init_logger();
-import fs5 from "fs";
-import path5 from "path";
+import fs8 from "fs";
+import path8 from "path";
 
 // server/services/globalSyncService.ts
 init_database();
 init_logger();
-import fs4 from "fs";
-import path4 from "path";
+import fs7 from "fs";
+import path7 from "path";
 
 // server/services/realtimeHub.ts
 init_logger();
@@ -9838,11 +10374,11 @@ var RealtimeHub = class {
 var realtimeHub = new RealtimeHub();
 
 // server/services/globalSyncService.ts
-var STORE_PATH = path4.resolve(process.cwd(), "server/config/global_admin_store.json");
-function loadStore2() {
+var STORE_PATH2 = path7.resolve(process.cwd(), "server/config/global_admin_store.json");
+function loadStore3() {
   try {
-    if (fs4.existsSync(STORE_PATH)) {
-      const raw = fs4.readFileSync(STORE_PATH, "utf-8");
+    if (fs7.existsSync(STORE_PATH2)) {
+      const raw = fs7.readFileSync(STORE_PATH2, "utf-8");
       return JSON.parse(raw);
     }
   } catch (err) {
@@ -9890,14 +10426,14 @@ function saveStore2(store) {
     if (store.changelog && store.changelog.length > 500) {
       store.changelog = store.changelog.slice(0, 500);
     }
-    fs4.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
+    fs7.writeFileSync(STORE_PATH2, JSON.stringify(store, null, 2), "utf-8");
   } catch (err) {
     logger.error(`[GlobalSyncService] Failed to persist store to disk: ${err.message}`);
   }
 }
 var GlobalSyncService = class {
   constructor() {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     this.initDatabaseSync();
   }
   /**
@@ -10045,7 +10581,7 @@ var GlobalSyncService = class {
     return this.updateBanner({ ...bannerData, id }, clientVersion, actorEmail);
   }
   async updateBanner(bannerData, clientVersionParam, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const clientVersion = clientVersionParam !== void 0 ? clientVersionParam : bannerData.clientVersion;
     const index = this.memoryStore.banners.findIndex((b) => b.id === bannerData.id);
     if (index >= 0) {
@@ -10081,7 +10617,7 @@ var GlobalSyncService = class {
     }
   }
   async toggleBanner(bannerId, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const banner = this.memoryStore.banners.find((b) => b.id === bannerId);
     if (!banner) {
       throw new Error(`Banner with ID "${bannerId}" not found`);
@@ -10093,7 +10629,7 @@ var GlobalSyncService = class {
     return banner;
   }
   async deleteBanner(bannerId, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const index = this.memoryStore.banners.findIndex((b) => b.id === bannerId);
     if (index === -1) {
       throw new Error(`Banner with ID "${bannerId}" not found`);
@@ -10109,7 +10645,7 @@ var GlobalSyncService = class {
     return this.updateCoupon(couponData, clientVersion, actorEmail);
   }
   async updateCoupon(couponData, clientVersionParam, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const clientVersion = clientVersionParam !== void 0 ? clientVersionParam : couponData.clientVersion;
     const upperCode = couponData.code.trim().toUpperCase();
     const index = this.memoryStore.coupons.findIndex((c) => c.code.toUpperCase() === upperCode);
@@ -10146,7 +10682,7 @@ var GlobalSyncService = class {
     }
   }
   async toggleCoupon(code, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const coupon = this.memoryStore.coupons.find((c) => c.code.toUpperCase() === code.trim().toUpperCase());
     if (!coupon) throw new Error(`Coupon with code "${code}" not found`);
     coupon.active = !coupon.active;
@@ -10156,7 +10692,7 @@ var GlobalSyncService = class {
     return coupon;
   }
   async deleteCoupon(code, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const index = this.memoryStore.coupons.findIndex((c) => c.code.toUpperCase() === code.trim().toUpperCase());
     if (index === -1) throw new Error(`Coupon with code "${code}" not found`);
     const removed = this.memoryStore.coupons.splice(index, 1)[0];
@@ -10167,7 +10703,7 @@ var GlobalSyncService = class {
   // REVIEWS MODERATION
   // -------------------------------------------------------------
   async moderateReview(reviewId, status, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const review = this.memoryStore.reviews.find((r) => r.id === reviewId);
     if (!review) throw new Error(`Review "${reviewId}" not found`);
     review.status = status;
@@ -10177,7 +10713,7 @@ var GlobalSyncService = class {
     return review;
   }
   async deleteReview(reviewId, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const index = this.memoryStore.reviews.findIndex((r) => r.id === reviewId);
     if (index === -1) throw new Error(`Review "${reviewId}" not found`);
     const removed = this.memoryStore.reviews.splice(index, 1)[0];
@@ -10188,7 +10724,7 @@ var GlobalSyncService = class {
   // SUPPORT TICKETS
   // -------------------------------------------------------------
   async updateSupportTicket(ticketId, patch, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const ticket = this.memoryStore.supportTickets.find((t) => t.id === ticketId);
     if (!ticket) throw new Error(`Ticket "${ticketId}" not found`);
     Object.assign(ticket, patch);
@@ -10204,7 +10740,7 @@ var GlobalSyncService = class {
     if (!Array.isArray(cities) || cities.length === 0) {
       throw new Error("Cities list cannot be empty");
     }
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const deduplicated = Array.from(new Set(cities.map((c) => c.trim()).filter(Boolean)));
     this.memoryStore.cities = deduplicated;
     await this.commit("CITIES", "global_cities", "UPDATED", deduplicated, actorEmail, false);
@@ -10214,7 +10750,7 @@ var GlobalSyncService = class {
   // SPOTLIGHT MOVIE
   // -------------------------------------------------------------
   async updateSpotlight(spotlightData, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     this.memoryStore.spotlight = {
       ...this.memoryStore.spotlight,
       ...spotlightData,
@@ -10228,7 +10764,7 @@ var GlobalSyncService = class {
   // FEATURE TOGGLES
   // -------------------------------------------------------------
   async updateFeatureToggles(toggles, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     this.memoryStore.featureToggles = {
       ...this.memoryStore.featureToggles,
       ...toggles,
@@ -10242,7 +10778,7 @@ var GlobalSyncService = class {
   // BROADCAST ANNOUNCEMENTS
   // -------------------------------------------------------------
   async dispatchBroadcast(notification, actorEmail) {
-    this.memoryStore = loadStore2();
+    this.memoryStore = loadStore3();
     const added = {
       id: `BC-${Math.floor(100 + Math.random() * 900)}`,
       title: notification.title,
@@ -10351,8 +10887,8 @@ var INITIAL_DEFAULT_CONFIG = {
   updatedBy: "System Default",
   slabs: INITIAL_DEFAULT_SLABS
 };
-var CONFIG_FILE = path5.join(process.cwd(), "server/config/centralized_pricing.json");
-var TMP_CONFIG_FILE = path5.join("/tmp", "centralized_pricing.json");
+var CONFIG_FILE = path8.join(process.cwd(), "server/config/centralized_pricing.json");
+var TMP_CONFIG_FILE = path8.join("/tmp", "centralized_pricing.json");
 var CentralizedPricingService = class _CentralizedPricingService {
   constructor() {
     this.activeConfig = { ...INITIAL_DEFAULT_CONFIG };
@@ -10386,8 +10922,8 @@ var CentralizedPricingService = class _CentralizedPricingService {
   }
   loadFromStorage() {
     try {
-      if (fs5.existsSync(TMP_CONFIG_FILE)) {
-        const raw = fs5.readFileSync(TMP_CONFIG_FILE, "utf-8");
+      if (fs8.existsSync(TMP_CONFIG_FILE)) {
+        const raw = fs8.readFileSync(TMP_CONFIG_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed && parsed.id) {
           this.activeConfig = parsed;
@@ -10395,8 +10931,8 @@ var CentralizedPricingService = class _CentralizedPricingService {
           return;
         }
       }
-      if (fs5.existsSync(CONFIG_FILE)) {
-        const raw = fs5.readFileSync(CONFIG_FILE, "utf-8");
+      if (fs8.existsSync(CONFIG_FILE)) {
+        const raw = fs8.readFileSync(CONFIG_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed && parsed.id) {
           this.activeConfig = parsed;
@@ -10418,13 +10954,13 @@ var CentralizedPricingService = class _CentralizedPricingService {
     try {
       const payload = JSON.stringify(this.activeConfig, null, 2);
       try {
-        const dir = path5.dirname(CONFIG_FILE);
-        if (!fs5.existsSync(dir)) fs5.mkdirSync(dir, { recursive: true });
-        fs5.writeFileSync(CONFIG_FILE, payload, "utf-8");
+        const dir = path8.dirname(CONFIG_FILE);
+        if (!fs8.existsSync(dir)) fs8.mkdirSync(dir, { recursive: true });
+        fs8.writeFileSync(CONFIG_FILE, payload, "utf-8");
       } catch (e) {
       }
       try {
-        fs5.writeFileSync(TMP_CONFIG_FILE, payload, "utf-8");
+        fs8.writeFileSync(TMP_CONFIG_FILE, payload, "utf-8");
       } catch (e) {
       }
     } catch (err) {
@@ -11127,9 +11663,19 @@ var BookingService = class _BookingService {
       }
     }
     const dbSeats = await prisma.showSeat.findMany({
-      where: { id: { in: showSeatIds }, showId }
+      where: {
+        OR: [{ id: { in: showSeatIds } }, { seatId: { in: showSeatIds } }],
+        showId
+      },
+      include: { seat: true }
     });
-    const alreadyBooked = dbSeats.filter((s) => s.status === "BOOKED");
+    const blockedSeats = dbSeats.filter(
+      (s) => s.status === "BLOCKED" || s.seat?.status === "BLOCKED"
+    );
+    if (blockedSeats.length > 0) {
+      throw new ConflictError("One or more selected seats have been blocked by theatre management and cannot be booked.");
+    }
+    const alreadyBooked = dbSeats.filter((s) => s.status === "BOOKED" || s.status === "SOLD");
     if (alreadyBooked.length > 0) {
       throw new ConflictError("One or more selected seats have already been booked by another customer.");
     }
@@ -11140,9 +11686,10 @@ var BookingService = class _BookingService {
     if (lockedByOther.length > 0) {
       throw new ConflictError("One or more selected seats are currently locked by another customer.");
     }
+    const targetShowSeatIds = dbSeats.length > 0 ? dbSeats.map((s) => s.id) : showSeatIds;
     const lockedKeys = [];
     try {
-      for (const ssId of showSeatIds) {
+      for (const ssId of targetShowSeatIds) {
         const key = `lock:show:${showId}:seat:${ssId}`;
         const acquired = await redis.setnx(key, userId, LOCK_TTL_SECONDS);
         if (!acquired) {
@@ -11158,7 +11705,7 @@ var BookingService = class _BookingService {
     }
     const lockedUntil = new Date(Date.now() + LOCK_TTL_SECONDS * 1e3);
     await prisma.showSeat.updateMany({
-      where: { id: { in: showSeatIds }, showId, status: { not: "BOOKED" } },
+      where: { id: { in: targetShowSeatIds }, showId, status: { notIn: ["BOOKED", "BLOCKED"] } },
       data: {
         status: "LOCKED",
         lockedBy: userId,
@@ -11371,13 +11918,12 @@ var BookingService = class _BookingService {
         }).catch(() => []);
         const hasResilientConflict = seatIds.some((s) => _BookingService.bookedSeatIds.has(s));
         if (alreadyBooked.length > 0 || hasResilientConflict) {
-          booking.status = "EXPIRED_REFUND_PENDING";
+          booking.status = "CANCELLED";
           _BookingService.resilientBookings.set(bookingId, booking);
           await tx.booking.update({
             where: { id: bookingId },
             data: {
-              status: "CANCELLED",
-              posStatus: "EXPIRED_REFUND_PENDING"
+              status: "CANCELLED"
             }
           }).catch(() => {
           });
@@ -11472,7 +12018,3168 @@ var BookingService = class _BookingService {
 };
 var bookingService = new BookingService();
 
+// server/modules/theatres/securityCode.service.ts
+init_env();
+init_logger();
+import fs9 from "fs";
+import path9 from "path";
+import crypto3 from "crypto";
+var DATA_DIR3 = path9.resolve(process.cwd(), "server/data");
+var CODES_FILE = path9.join(DATA_DIR3, "security_codes_store.json");
+var LOGS_FILE = path9.join(DATA_DIR3, "security_code_audit_logs.json");
+var failedAttemptsTracker2 = /* @__PURE__ */ new Map();
+var MAX_FAILED_ATTEMPTS = 5;
+var ATTEMPT_WINDOW_MS = 10 * 60 * 1e3;
+var LOCKOUT_MS = 10 * 60 * 1e3;
+function ensureDir2() {
+  if (!fs9.existsSync(DATA_DIR3)) {
+    fs9.mkdirSync(DATA_DIR3, { recursive: true });
+  }
+}
+function hmacHashCode(rawCode, salt) {
+  const secret = env.JWT_ACCESS_SECRET || "cinevenue_security_code_secret";
+  return crypto3.createHmac("sha256", `${secret}:${salt}`).update(rawCode.trim().toUpperCase()).digest("hex");
+}
+function generateSecureReadableCode() {
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const bytes = crypto3.randomBytes(8);
+  let raw = "";
+  for (let i = 0; i < 8; i++) {
+    raw += alphabet[bytes[i] % alphabet.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+}
+function normalizeTheatreId(val) {
+  return String(val || "").trim().toLowerCase().replace(/^th_/, "");
+}
+var SecurityCodeService = class {
+  loadCodes() {
+    try {
+      ensureDir2();
+      if (fs9.existsSync(CODES_FILE)) {
+        const parsed = JSON.parse(fs9.readFileSync(CODES_FILE, "utf-8"));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (err) {
+      logger.warn(`[SecurityCodeService] Failed reading codes: ${err.message}`);
+    }
+    return [];
+  }
+  saveCodes(codes) {
+    try {
+      ensureDir2();
+      fs9.writeFileSync(CODES_FILE, JSON.stringify(codes, null, 2), "utf-8");
+    } catch (err) {
+      logger.error(`[SecurityCodeService] Failed saving codes: ${err.message}`);
+    }
+  }
+  loadLogs(theatreId, managerId, limit = 100) {
+    try {
+      ensureDir2();
+      let logs = [];
+      if (fs9.existsSync(LOGS_FILE)) {
+        const parsed = JSON.parse(fs9.readFileSync(LOGS_FILE, "utf-8"));
+        if (Array.isArray(parsed)) logs = parsed;
+      }
+      if (theatreId) {
+        const normTarget = normalizeTheatreId(theatreId);
+        logs = logs.filter((l) => normalizeTheatreId(l.theatreId) === normTarget);
+      }
+      if (managerId) {
+        logs = logs.filter((l) => l.managerId === managerId);
+      }
+      return logs.slice(0, limit);
+    } catch {
+      return [];
+    }
+  }
+  appendLog(entry) {
+    ensureDir2();
+    const record = {
+      id: `SCLOG-${Date.now()}-${crypto3.randomBytes(2).toString("hex")}`,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      ...entry
+    };
+    const logs = this.loadLogs(void 0, void 0, 2e3);
+    logs.unshift(record);
+    try {
+      fs9.writeFileSync(LOGS_FILE, JSON.stringify(logs.slice(0, 2e3), null, 2), "utf-8");
+    } catch (err) {
+      logger.warn(`[SecurityCodeService] Failed saving audit log: ${err.message}`);
+    }
+    return record;
+  }
+  generateCode(params) {
+    const rawCode = generateSecureReadableCode();
+    const salt = crypto3.randomBytes(16).toString("hex");
+    const codeHash = hmacHashCode(rawCode, salt);
+    const now = Date.now();
+    const validFrom = params.validFrom ? new Date(params.validFrom).toISOString() : new Date(now).toISOString();
+    const expHours = Number(params.expiresInHours) || 8;
+    const expiresAt = params.expiresAt ? new Date(params.expiresAt).toISOString() : new Date(now + expHours * 3600 * 1e3).toISOString();
+    const record = {
+      id: `SEC-${Date.now()}-${crypto3.randomBytes(2).toString("hex").toUpperCase()}`,
+      theatreId: String(params.theatreId),
+      managerId: params.managerId,
+      managerName: params.managerName,
+      managerEmail: params.managerEmail,
+      employeeId: params.employeeId,
+      shift: params.shift || "CUSTOM_SHIFT",
+      allowedOperations: params.allowedOperations && params.allowedOperations.length > 0 ? params.allowedOperations : ["ALL"],
+      singleUse: params.singleUse !== void 0 ? Boolean(params.singleUse) : true,
+      salt,
+      codeHash,
+      codeHint: `****-${rawCode.slice(-4)}`,
+      status: "ACTIVE",
+      validFrom,
+      expiresAt,
+      createdBy: params.createdBy,
+      createdByRole: params.createdByRole,
+      createdAt: new Date(now).toISOString()
+    };
+    const all = this.loadCodes();
+    all.unshift(record);
+    this.saveCodes(all);
+    this.appendLog({
+      codeId: record.id,
+      theatreId: record.theatreId,
+      managerId: record.managerId,
+      managerEmail: record.managerEmail,
+      operation: "ALLOCATE_SECURITY_CODE",
+      result: "SUCCESS",
+      details: `Allocated security code (${record.codeHint}) for shift ${record.shift} by ${params.createdBy}`
+    });
+    const { salt: _s, codeHash: _h, ...safeRecord } = record;
+    return {
+      securityCode: rawCode,
+      record: safeRecord
+    };
+  }
+  listCodes(filters) {
+    const now = Date.now();
+    const all = this.loadCodes();
+    let changed = false;
+    const updated = all.map((c) => {
+      if (c.status === "ACTIVE" && new Date(c.expiresAt).getTime() < now) {
+        changed = true;
+        return { ...c, status: "EXPIRED" };
+      }
+      return c;
+    });
+    if (changed) this.saveCodes(updated);
+    return updated.filter((c) => {
+      if (filters.theatreId && normalizeTheatreId(c.theatreId) !== normalizeTheatreId(filters.theatreId)) {
+        return false;
+      }
+      if (filters.managerId && c.managerId !== filters.managerId) {
+        return false;
+      }
+      if (filters.status && c.status !== filters.status) {
+        return false;
+      }
+      return true;
+    }).map(({ salt: _s, codeHash: _h, ...safe }) => safe);
+  }
+  revokeCode(codeId, actor, reason, theatreIdFilter) {
+    const all = this.loadCodes();
+    const idx = all.findIndex((c) => c.id === codeId);
+    if (idx < 0) return null;
+    if (theatreIdFilter && normalizeTheatreId(all[idx].theatreId) !== normalizeTheatreId(theatreIdFilter)) {
+      return null;
+    }
+    all[idx] = {
+      ...all[idx],
+      status: "REVOKED",
+      revokedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      revokedBy: actor,
+      revokeReason: reason || "Revoked by administrator"
+    };
+    this.saveCodes(all);
+    this.appendLog({
+      codeId: all[idx].id,
+      theatreId: all[idx].theatreId,
+      managerId: all[idx].managerId,
+      managerEmail: all[idx].managerEmail,
+      operation: "REVOKE_SECURITY_CODE",
+      result: "REVOKED",
+      details: `Security code ${all[idx].codeHint} revoked by ${actor}. Reason: ${all[idx].revokeReason}`
+    });
+    const { salt: _s, codeHash: _h, ...safe } = all[idx];
+    return safe;
+  }
+  verifyAndConsume(params) {
+    const rateKey = `${normalizeTheatreId(params.theatreId)}:${params.actorUserId || params.actorEmail || params.ip || "anon"}`;
+    const now = Date.now();
+    const rateEntry = failedAttemptsTracker2.get(rateKey);
+    if (rateEntry?.lockedUntil && rateEntry.lockedUntil > now) {
+      this.appendLog({
+        theatreId: params.theatreId,
+        managerId: params.actorUserId || "unknown",
+        managerEmail: params.actorEmail,
+        operation: String(params.operation),
+        result: "RATE_LIMITED",
+        details: "Verification rate limit exceeded due to consecutive failed attempts",
+        ip: params.ip
+      });
+      return {
+        valid: false,
+        statusCode: 429,
+        message: "Too many failed security code attempts. Verification temporarily locked for 10 minutes."
+      };
+    }
+    const recordFailure = (codeId, result = "INVALID", msg = "Invalid security code") => {
+      const current = failedAttemptsTracker2.get(rateKey);
+      if (!current || now - current.windowStart > ATTEMPT_WINDOW_MS) {
+        failedAttemptsTracker2.set(rateKey, { count: 1, windowStart: now });
+      } else {
+        const nextCount = current.count + 1;
+        failedAttemptsTracker2.set(rateKey, {
+          count: nextCount,
+          windowStart: current.windowStart,
+          lockedUntil: nextCount >= MAX_FAILED_ATTEMPTS ? now + LOCKOUT_MS : void 0
+        });
+      }
+      this.appendLog({
+        codeId,
+        theatreId: params.theatreId,
+        managerId: params.actorUserId || "unknown",
+        managerEmail: params.actorEmail,
+        operation: String(params.operation),
+        result,
+        details: msg,
+        ip: params.ip
+      });
+    };
+    const cleanCode = String(params.code || "").trim().toUpperCase();
+    if (!cleanCode) {
+      recordFailure(void 0, "INVALID", "Empty security code supplied");
+      return { valid: false, statusCode: 400, message: "Security code is required." };
+    }
+    const all = this.loadCodes();
+    const normTheatre2 = normalizeTheatreId(params.theatreId);
+    const idx = all.findIndex((c) => {
+      if (normalizeTheatreId(c.theatreId) !== normTheatre2) return false;
+      const candidateHash = hmacHashCode(cleanCode, c.salt);
+      try {
+        return crypto3.timingSafeEqual(Buffer.from(candidateHash), Buffer.from(c.codeHash));
+      } catch {
+        return false;
+      }
+    });
+    if (idx < 0) {
+      recordFailure(void 0, "INVALID", "Supplied security code did not match any allocated code for this theatre");
+      return { valid: false, statusCode: 403, message: "Invalid security verification code." };
+    }
+    const rec = all[idx];
+    const isAdminOrOwner = ["SUPER_ADMIN", "ADMIN", "THEATRE_OWNER"].includes(String(params.actorRole || "").toUpperCase());
+    if (!isAdminOrOwner) {
+      const emailMatch = params.actorEmail && rec.managerEmail.toLowerCase() === params.actorEmail.toLowerCase();
+      const idMatch = params.actorUserId && rec.managerId === params.actorUserId;
+      if (!emailMatch && !idMatch) {
+        recordFailure(rec.id, "SCOPE_DENIED", `Security code belongs to ${rec.managerEmail}, attempted by ${params.actorEmail || params.actorUserId}`);
+        return { valid: false, statusCode: 403, message: "This security code is assigned to a different manager." };
+      }
+    }
+    if (rec.status === "REVOKED") {
+      recordFailure(rec.id, "REVOKED", `Revoked security code ${rec.codeHint} attempted`);
+      return { valid: false, statusCode: 403, message: "This security code has been revoked." };
+    }
+    if (rec.status === "USED" && rec.singleUse) {
+      recordFailure(rec.id, "ALREADY_USED", `Single-use code ${rec.codeHint} already consumed`);
+      return { valid: false, statusCode: 403, message: "This single-use security code has already been used." };
+    }
+    if (new Date(rec.validFrom).getTime() > now) {
+      recordFailure(rec.id, "EXPIRED", `Code ${rec.codeHint} not active yet`);
+      return { valid: false, statusCode: 403, message: "Security code shift window has not started yet." };
+    }
+    if (new Date(rec.expiresAt).getTime() < now || rec.status === "EXPIRED") {
+      all[idx].status = "EXPIRED";
+      this.saveCodes(all);
+      recordFailure(rec.id, "EXPIRED", `Code ${rec.codeHint} expired at ${rec.expiresAt}`);
+      return { valid: false, statusCode: 403, message: "This security code has expired." };
+    }
+    const op = String(params.operation || "ALL").toUpperCase();
+    if (!rec.allowedOperations.includes("ALL") && !rec.allowedOperations.includes(op)) {
+      recordFailure(rec.id, "SCOPE_DENIED", `Code ${rec.codeHint} not permitted for operation ${op}`);
+      return { valid: false, statusCode: 403, message: `Security code is not authorized for ${op}.` };
+    }
+    if (params.consume !== false) {
+      if (rec.singleUse) {
+        all[idx].status = "USED";
+      }
+      all[idx].usedAt = new Date(now).toISOString();
+      all[idx].usedForOperation = op;
+      this.saveCodes(all);
+    }
+    failedAttemptsTracker2.delete(rateKey);
+    this.appendLog({
+      codeId: rec.id,
+      theatreId: rec.theatreId,
+      managerId: rec.managerId,
+      managerEmail: rec.managerEmail,
+      operation: op,
+      result: "SUCCESS",
+      details: `Verified security code ${rec.codeHint} for ${op}`,
+      ip: params.ip
+    });
+    const verificationProof = crypto3.createHmac("sha256", env.JWT_ACCESS_SECRET || "cinevenue_security_code_secret").update(`${rec.id}:${rec.theatreId}:${op}:${Math.floor(now / 6e4)}`).digest("hex");
+    return {
+      valid: true,
+      statusCode: 200,
+      message: "Security code verified successfully.",
+      codeId: rec.id,
+      verificationProof
+    };
+  }
+};
+var securityCodeService = new SecurityCodeService();
+
+// server/modules/theatres/theatreManagers.store.ts
+init_logger();
+import fs10 from "fs";
+import path10 from "path";
+import crypto4 from "crypto";
+var DATA_DIR4 = path10.resolve(process.cwd(), "server/data");
+var MANAGERS_FILE = path10.join(DATA_DIR4, "theatre_managers_registry.json");
+var ACTIVITY_FILE = path10.join(DATA_DIR4, "theatre_manager_activity.json");
+function ensureDir3() {
+  if (!fs10.existsSync(DATA_DIR4)) {
+    fs10.mkdirSync(DATA_DIR4, { recursive: true });
+  }
+}
+function hashToken(rawToken) {
+  return crypto4.createHash("sha256").update(rawToken).digest("hex");
+}
+function generateActivationToken() {
+  const rawToken = crypto4.randomBytes(24).toString("hex");
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1e3).toISOString();
+  return { rawToken, tokenHash, expiresAt };
+}
+var TheatreManagersStore = class {
+  static loadAll() {
+    try {
+      ensureDir3();
+      if (fs10.existsSync(MANAGERS_FILE)) {
+        const parsed = JSON.parse(fs10.readFileSync(MANAGERS_FILE, "utf-8"));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (err) {
+      logger.warn(`[TheatreManagersStore] Failed reading managers file: ${err.message}`);
+    }
+    return [];
+  }
+  static saveAll(list) {
+    try {
+      ensureDir3();
+      fs10.writeFileSync(MANAGERS_FILE, JSON.stringify(list, null, 2), "utf-8");
+    } catch (err) {
+      logger.error(`[TheatreManagersStore] Failed saving managers file: ${err.message}`);
+    }
+  }
+  static findById(id) {
+    return this.loadAll().find((m) => m.id === id || m.userId === id);
+  }
+  static findByIdentifier(identifier) {
+    const clean = identifier.trim().toLowerCase();
+    const digits10 = clean.replace(/\D/g, "").slice(-10);
+    return this.loadAll().find((m) => {
+      const mDigits = (m.mobile || "").replace(/\D/g, "").slice(-10);
+      return m.email.toLowerCase() === clean || m.employeeId.toLowerCase() === clean || m.id.toLowerCase() === clean || digits10.length === 10 && mDigits === digits10;
+    });
+  }
+  static findByActivationToken(rawToken) {
+    const tokenHash = hashToken(rawToken.trim());
+    return this.loadAll().find((m) => m.activationTokenHash === tokenHash);
+  }
+  static upsert(record) {
+    const list = this.loadAll();
+    const idx = list.findIndex((m) => m.id === record.id);
+    if (idx >= 0) {
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    this.saveAll(list);
+    return record;
+  }
+  static sanitizeForResponse(record) {
+    const { activationTokenHash, ...safe } = record;
+    return {
+      ...safe,
+      hasPendingActivation: Boolean(activationTokenHash && record.status === "PENDING_ACTIVATION")
+    };
+  }
+  static loadActivity(filters) {
+    try {
+      ensureDir3();
+      let entries = [];
+      if (fs10.existsSync(ACTIVITY_FILE)) {
+        const parsed = JSON.parse(fs10.readFileSync(ACTIVITY_FILE, "utf-8"));
+        if (Array.isArray(parsed)) entries = parsed;
+      }
+      if (filters?.managerId) {
+        entries = entries.filter((e) => e.managerId === filters.managerId);
+      }
+      if (filters?.theatreId) {
+        const norm = (v) => v.toLowerCase().replace(/^th_/, "");
+        entries = entries.filter((e) => norm(e.theatreId) === norm(filters.theatreId));
+      }
+      return entries.slice(0, filters?.limit || 100);
+    } catch {
+      return [];
+    }
+  }
+  static logActivity(entry) {
+    ensureDir3();
+    const fullEntry = {
+      id: `MACT-${Date.now()}-${crypto4.randomBytes(2).toString("hex")}`,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      ...entry
+    };
+    const all = this.loadActivity({ limit: 1e3 });
+    all.unshift(fullEntry);
+    try {
+      fs10.writeFileSync(ACTIVITY_FILE, JSON.stringify(all.slice(0, 1e3), null, 2), "utf-8");
+    } catch (err) {
+      logger.warn(`[TheatreManagersStore] Failed logging activity: ${err.message}`);
+    }
+    return fullEntry;
+  }
+};
+
+// server/modules/theatres/theatreAdvancedOps.routes.ts
+var router4 = Router5();
+var DATA_DIR5 = path11.resolve(process.cwd(), "server/data");
+var STAFF_ROSTER_FILE = path11.join(DATA_DIR5, "theatre_staff_roster.json");
+var STAFF_ACTIVITY_FILE = path11.join(DATA_DIR5, "theatre_staff_activity.json");
+var STAFF_ATTENDANCE_FILE = path11.join(DATA_DIR5, "theatre_staff_attendance.json");
+function ensureDir4() {
+  if (!fs11.existsSync(DATA_DIR5)) {
+    fs11.mkdirSync(DATA_DIR5, { recursive: true });
+  }
+}
+function normTheatre(v) {
+  return String(v || "").trim().toLowerCase().replace(/^th_/, "");
+}
+function readJsonArray(filePath) {
+  try {
+    ensureDir4();
+    if (fs11.existsSync(filePath)) {
+      const parsed = JSON.parse(fs11.readFileSync(filePath, "utf-8"));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+  }
+  return [];
+}
+function writeJsonArray(filePath, data) {
+  ensureDir4();
+  fs11.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+}
+function logStaffActivity(entry) {
+  const list = readJsonArray(STAFF_ACTIVITY_FILE);
+  list.unshift({
+    id: `SACT-${Date.now()}-${crypto5.randomBytes(2).toString("hex")}`,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    ...entry
+  });
+  writeJsonArray(STAFF_ACTIVITY_FILE, list.slice(0, 1500));
+}
+function parseTicketMeta(ticket) {
+  if (!ticket?.scannedBy) return {};
+  if (typeof ticket.scannedBy === "string" && ticket.scannedBy.trim().startsWith("{")) {
+    try {
+      return JSON.parse(ticket.scannedBy);
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+function sanitizeSeatCode(code) {
+  return String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function parsePgUtcDate(val) {
+  if (val instanceof Date) return val;
+  const s = String(val || "").trim();
+  if (!s) return /* @__PURE__ */ new Date(NaN);
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    return /* @__PURE__ */ new Date(`${s.replace(" ", "T")}Z`);
+  }
+  return new Date(s);
+}
+function isPrivilegeExemptFromCode(role) {
+  return ["SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"].includes(String(role || "").toUpperCase());
+}
+async function hydrateTheatreBookings(theatreId, rawBookings) {
+  if (!Array.isArray(rawBookings) || rawBookings.length === 0) return [];
+  const bookingIds = Array.from(new Set(rawBookings.map((b) => b.id).filter(Boolean)));
+  const userIds = Array.from(new Set(rawBookings.map((b) => b.userId).filter(Boolean)));
+  const [tickets, payments, bookingItems, shows, screens, theatre, users] = await Promise.all([
+    bookingIds.length > 0 ? prisma.ticket.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []) : [],
+    bookingIds.length > 0 ? prisma.payment.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []) : [],
+    bookingIds.length > 0 ? prisma.bookingItem.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []) : [],
+    prisma.show.findMany({ where: { theatreId } }).catch(() => []),
+    prisma.screen.findMany({ where: { theatreId } }).catch(() => []),
+    prisma.theatre.findUnique({ where: { id: theatreId } }).catch(() => null),
+    userIds.length > 0 ? prisma.user.findMany({ where: { id: { in: userIds } } }).catch(() => []) : []
+  ]);
+  const movieIds = Array.from(new Set(shows.map((s) => s.movieId).filter(Boolean)));
+  const screenIds = Array.from(new Set(screens.map((sc) => sc.id).filter(Boolean)));
+  const showSeatIds = Array.from(new Set(bookingItems.map((it) => it.showSeatId).filter(Boolean)));
+  const [movies, showSeats, seats] = await Promise.all([
+    movieIds.length > 0 ? prisma.movie.findMany({ where: { id: { in: movieIds } } }).catch(() => []) : [],
+    showSeatIds.length > 0 ? prisma.showSeat.findMany({ where: { id: { in: showSeatIds } } }).catch(() => []) : [],
+    screenIds.length > 0 ? prisma.seat.findMany({ where: { screenId: { in: screenIds } } }).catch(() => []) : []
+  ]);
+  const ticketByBooking = new Map(tickets.map((t) => [t.bookingId, t]));
+  const paymentByBooking = new Map(payments.map((p) => [p.bookingId, p]));
+  const movieById = new Map(movies.map((m) => [m.id, m]));
+  const screenById = new Map(screens.map((sc) => [sc.id, sc]));
+  const userById = new Map(users.map((u) => [u.id, u]));
+  const seatById = new Map(seats.map((s) => [s.id, s]));
+  const showSeatById = new Map(
+    showSeats.map((ss) => [ss.id, { ...ss, seat: ss.seat || seatById.get(ss.seatId) || null }])
+  );
+  const showById = new Map(
+    shows.map((sh) => [
+      sh.id,
+      {
+        ...sh,
+        movie: sh.movie || movieById.get(sh.movieId) || null,
+        screen: sh.screen || screenById.get(sh.screenId) || null,
+        theatre: sh.theatre || theatre || null
+      }
+    ])
+  );
+  const itemsByBooking = /* @__PURE__ */ new Map();
+  for (const it of bookingItems) {
+    const hydratedItem = {
+      ...it,
+      showSeat: it.showSeat || showSeatById.get(it.showSeatId) || null
+    };
+    const arr = itemsByBooking.get(it.bookingId) || [];
+    arr.push(hydratedItem);
+    itemsByBooking.set(it.bookingId, arr);
+  }
+  return rawBookings.map((b) => ({
+    ...b,
+    ticket: b.ticket || ticketByBooking.get(b.id) || null,
+    payment: b.payment || paymentByBooking.get(b.id) || null,
+    show: b.show || showById.get(b.showId) || null,
+    user: b.user || userById.get(b.userId) || null,
+    items: Array.isArray(b.items) && b.items.length > 0 ? b.items : itemsByBooking.get(b.id) || []
+  }));
+}
+function resolvePeriodBounds(period, startDate, endDate) {
+  const now = /* @__PURE__ */ new Date();
+  let start;
+  let end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  if (period === "custom" && startDate && endDate) {
+    start = new Date(startDate);
+    start.setHours(0, 0, 0, 0);
+    end = new Date(endDate);
+    end.setHours(23, 59, 59, 999);
+  } else if (period === "weekly" || period === "7d") {
+    start = new Date(now);
+    start.setDate(now.getDate() - 6);
+    start.setHours(0, 0, 0, 0);
+  } else if (period === "monthly" || period === "30d") {
+    start = new Date(now);
+    start.setDate(1);
+    start.setHours(0, 0, 0, 0);
+  } else if (period === "yearly" || period === "365d") {
+    start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+  } else if (period === "yesterday") {
+    start = new Date(now);
+    start.setDate(now.getDate() - 1);
+    start.setHours(0, 0, 0, 0);
+    end = new Date(start);
+    end.setHours(23, 59, 59, 999);
+  } else {
+    start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+  }
+  const durationMs = Math.max(864e5, end.getTime() - start.getTime() + 1);
+  const prevEnd = new Date(start.getTime() - 1);
+  const prevStart = new Date(prevEnd.getTime() - durationMs + 1);
+  return { start, end, prevStart, prevEnd };
+}
+router4.post(
+  "/:theatreId/pos/checkout",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "THEATRE_ADMIN",
+    "THEATRE_OWNER",
+    "THEATRE_MANAGER",
+    "ASSISTANT_MANAGER",
+    "FLOOR_SUPERVISOR",
+    "BOOKING_EXECUTIVE",
+    "CASHIER"
+  ),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const {
+        showId,
+        seats: requestedSeatCodes,
+        paymentMethod = "POS_CASH",
+        customerName,
+        customerMobile,
+        customerEmail,
+        counterId,
+        cashierName
+      } = req.body || {};
+      if (!showId || !Array.isArray(requestedSeatCodes) || requestedSeatCodes.length === 0) {
+        throw new ValidationError("showId and a non-empty seats array are required for POS checkout.");
+      }
+      const rawShow = await prisma.show.findUnique({ where: { id: String(showId) } });
+      if (!rawShow) {
+        throw new NotFoundError("Show", String(showId));
+      }
+      const [showMovie, showScreen, showTheatre] = await Promise.all([
+        prisma.movie.findUnique({ where: { id: rawShow.movieId } }).catch(() => null),
+        prisma.screen.findUnique({ where: { id: rawShow.screenId } }).catch(() => null),
+        prisma.theatre.findUnique({ where: { id: rawShow.theatreId } }).catch(() => null)
+      ]);
+      const show = {
+        ...rawShow,
+        movie: rawShow.movie || showMovie,
+        screen: rawShow.screen || showScreen,
+        theatre: rawShow.theatre || showTheatre
+      };
+      if (normTheatre(show.theatreId) !== normTheatre(theatreId)) {
+        throw new ForbiddenError("Selected show does not belong to your assigned theatre.");
+      }
+      const assignedScreens = Array.isArray(req.user?.assignedScreens) ? req.user.assignedScreens : [];
+      if (assignedScreens.length > 0 && !assignedScreens.includes("ALL") && !isPrivilegeExemptFromCode(req.user?.role) && !assignedScreens.includes(show.screenId)) {
+        throw new ForbiddenError(`You are not assigned to book tickets on screen '${show.screen?.name || show.screenId}'.`);
+      }
+      const normalizedRequested = requestedSeatCodes.map(sanitizeSeatCode).filter(Boolean);
+      const uniqueCodes = Array.from(new Set(normalizedRequested));
+      const [screenSeats, existingShowSeats, existingBookings] = await Promise.all([
+        prisma.seat.findMany({ where: { screenId: show.screenId } }),
+        prisma.showSeat.findMany({ where: { showId: show.id }, include: { seat: true } }),
+        prisma.booking.findMany({
+          where: { showId: show.id, status: { in: ["CONFIRMED", "PENDING"] } },
+          include: { ticket: true, items: { include: { showSeat: { include: { seat: true } } } } }
+        })
+      ]);
+      const seatByCode = /* @__PURE__ */ new Map();
+      const seatById = /* @__PURE__ */ new Map();
+      for (const s of screenSeats) {
+        seatById.set(s.id, s);
+        seatByCode.set(`${s.row}${s.number}`.toUpperCase(), s);
+      }
+      const showSeatByCode = /* @__PURE__ */ new Map();
+      for (const ss of existingShowSeats) {
+        const sObj = ss.seat || seatById.get(ss.seatId);
+        if (sObj) {
+          showSeatByCode.set(`${sObj.row}${sObj.number}`.toUpperCase(), ss);
+        }
+      }
+      const bookedViaTickets = /* @__PURE__ */ new Set();
+      for (const b of existingBookings) {
+        for (const item of b.items || []) {
+          if (item.showSeat?.seat) {
+            bookedViaTickets.add(`${item.showSeat.seat.row}${item.showSeat.seat.number}`.toUpperCase());
+          }
+        }
+        const meta = parseTicketMeta(b.ticket);
+        if (Array.isArray(meta.seats)) {
+          for (const sc of meta.seats) bookedViaTickets.add(sanitizeSeatCode(sc));
+        }
+      }
+      const activeBlockMap = SeatBlockStore.getActiveMap(show.theatreId, show.screenId);
+      const matchedSeatRows = [];
+      for (const code of uniqueCodes) {
+        const dbSeat = seatByCode.get(code);
+        if (!dbSeat) {
+          throw new ValidationError(`Seat '${code}' does not exist on screen '${show.screen?.name || show.screenId}'.`);
+        }
+        const dbShowSeat = showSeatByCode.get(code);
+        if (dbSeat.status === "BLOCKED" || dbShowSeat?.status === "BLOCKED" || activeBlockMap[code]) {
+          const reason = activeBlockMap[code]?.reason || "Seat blocked by management";
+          throw new ConflictError(`Seat ${code} is blocked (${reason}) and cannot be sold at POS.`);
+        }
+        if (bookedViaTickets.has(code) || dbShowSeat?.status === "BOOKED" || dbShowSeat?.status === "SOLD") {
+          throw new ConflictError(`Seat ${code} has already been booked (online or at counter). Refresh layout.`);
+        }
+        if (dbShowSeat?.status === "LOCKED" && dbShowSeat.lockedUntil && new Date(dbShowSeat.lockedUntil).getTime() > Date.now() && dbShowSeat.lockedBy !== req.user?.userId) {
+          throw new ConflictError(`Seat ${code} is currently held in an active customer checkout.`);
+        }
+        const seatPrice = Number(dbShowSeat?.price || dbSeat.price || show.price || 250);
+        matchedSeatRows.push({
+          code,
+          seat: dbSeat,
+          showSeat: dbShowSeat,
+          price: seatPrice
+        });
+      }
+      for (const row of matchedSeatRows) {
+        const lockKeys = [
+          `seat_lock:${show.id}:${row.code}`,
+          ...row.showSeat?.id ? [`lock:show:${show.id}:seat:${row.showSeat.id}`] : []
+        ];
+        for (const lk of lockKeys) {
+          const holder = await redis.get(lk).catch(() => null);
+          if (holder && holder !== req.user?.userId) {
+            throw new ConflictError(`Seat ${row.code} is temporarily locked by another customer.`);
+          }
+        }
+      }
+      for (const row of matchedSeatRows) {
+        if (!row.showSeat) {
+          const fallbackExisting = await prisma.showSeat.findFirst({
+            where: { showId: show.id, seatId: row.seat.id }
+          }).catch(() => null);
+          if (fallbackExisting) {
+            if (fallbackExisting.status === "BOOKED" || fallbackExisting.status === "SOLD") {
+              throw new ConflictError(`Seat ${row.code} has already been booked.`);
+            }
+            if (fallbackExisting.status === "BLOCKED") {
+              throw new ConflictError(`Seat ${row.code} is blocked by management.`);
+            }
+            row.showSeat = fallbackExisting;
+          } else {
+            row.showSeat = await prisma.showSeat.create({
+              data: {
+                showId: show.id,
+                seatId: row.seat.id,
+                price: row.price,
+                status: "AVAILABLE"
+              }
+            });
+          }
+        }
+      }
+      const priceBreakdown = await bookingService.calculateBookingPrice({
+        showId: show.id,
+        tickets: matchedSeatRows.map((r) => ({
+          price: r.price,
+          category: r.seat.category || "REGULAR"
+        }))
+      });
+      const bookingNumber = `POS-${Date.now().toString().slice(-6)}-${crypto5.randomBytes(2).toString("hex").toUpperCase()}`;
+      const qrToken = `QR_POS_${bookingNumber}`;
+      const resolvedCustomerName = String(customerName || "Counter Walk-in Patron").trim();
+      const resolvedCustomerMobile = String(customerMobile || "N/A").trim();
+      const resolvedCounter = counterId || req.user?.assignedCounter || "POS Counter 1";
+      const resolvedCashier = cashierName || req.user?.name || req.user?.email || "Box Office Cashier";
+      const posLockHolder = req.user?.userId || `pos_${resolvedCounter}`;
+      const acquiredLockKeys = [];
+      try {
+        let bookingIdOrCreated = function(b) {
+          return b.id;
+        };
+        for (const row of matchedSeatRows) {
+          const rKey = `pos_checkout_lock:${show.id}:${row.code}`;
+          const gotLock = await redis.setnx(rKey, posLockHolder, 30);
+          if (!gotLock) {
+            throw new ConflictError(`Seat ${row.code} is currently being processed by another counter or web checkout.`);
+          }
+          acquiredLockKeys.push(rKey);
+        }
+        const targetSsIds = matchedSeatRows.map((r) => r.showSeat.id);
+        const latestSs = await prisma.showSeat.findMany({
+          where: { id: { in: targetSsIds }, showId: show.id }
+        });
+        if (latestSs.some((ss) => ss.status === "BOOKED" || ss.status === "BLOCKED" || ss.status === "SOLD")) {
+          throw new ConflictError("One or more selected seats were just claimed in parallel.");
+        }
+        const created = await prisma.booking.create({
+          data: {
+            bookingNumber,
+            theatreId: show.theatreId,
+            showId: show.id,
+            userId: null,
+            // POS walk-in patron
+            ticketAmount: priceBreakdown.ticketAmount,
+            platformFee: priceBreakdown.platformFee,
+            convenienceFee: priceBreakdown.convenienceFee,
+            taxAmount: priceBreakdown.taxAmount,
+            discountAmount: 0,
+            gatewayFee: 0,
+            totalAmount: priceBreakdown.totalAmount,
+            status: "CONFIRMED"
+          }
+        });
+        try {
+          for (const r of matchedSeatRows) {
+            await prisma.bookingItem.create({
+              data: {
+                bookingId: bookingIdOrCreated(created),
+                showSeatId: r.showSeat.id,
+                price: r.price
+              }
+            });
+          }
+          await prisma.showSeat.updateMany({
+            where: { id: { in: targetSsIds }, showId: show.id },
+            data: {
+              status: "BOOKED",
+              lockedBy: null,
+              lockedUntil: null
+            }
+          });
+          await prisma.payment.create({
+            data: {
+              bookingId: created.id,
+              provider: String(paymentMethod).toUpperCase(),
+              providerId: `POSREF-${bookingNumber}`,
+              amount: priceBreakdown.totalAmount,
+              currency: "INR",
+              status: "SUCCESS"
+            }
+          });
+          const ticketMetadata = JSON.stringify({
+            source: "POS",
+            counterId: resolvedCounter,
+            cashierId: req.user?.userId || "cashier",
+            cashierName: resolvedCashier,
+            employeeId: req.user?.employeeId || null,
+            customerName: resolvedCustomerName,
+            customerMobile: resolvedCustomerMobile,
+            customerEmail: customerEmail || null,
+            paymentMethod: String(paymentMethod).toUpperCase(),
+            screenId: show.screenId,
+            screenName: show.screen?.name || "Screen",
+            seats: uniqueCodes,
+            seatDetails: matchedSeatRows.map((r) => ({
+              seatCode: r.code,
+              category: r.seat.category,
+              price: r.price
+            })),
+            priceBreakdown
+          });
+          await prisma.ticket.create({
+            data: {
+              bookingId: created.id,
+              ticketCode: bookingNumber,
+              qrToken,
+              isUsed: false,
+              scannedBy: ticketMetadata
+            }
+          });
+        } catch (writeErr) {
+          await prisma.booking.delete({ where: { id: created.id } }).catch(() => {
+          });
+          throw writeErr;
+        }
+        for (const row of matchedSeatRows) {
+          await redis.del(`seat_lock:${show.id}:${row.code}`).catch(() => {
+          });
+          if (row.showSeat?.id) {
+            await redis.del(`lock:show:${show.id}:seat:${row.showSeat.id}`).catch(() => {
+            });
+          }
+        }
+        logStaffActivity({
+          theatreId: show.theatreId,
+          staffId: req.user?.employeeId || req.user?.userId,
+          actor: resolvedCashier,
+          actorRole: req.user?.role,
+          action: "POS_TICKET_SOLD",
+          details: `Issued POS ticket ${bookingNumber} for ${show.movie?.title || "Movie"} (${show.screen?.name}) seats [${uniqueCodes.join(", ")}] via ${paymentMethod} \u2014 \u20B9${priceBreakdown.totalAmount}`
+        });
+        return res.status(201).json({
+          success: true,
+          message: "POS booking confirmed and seat inventory updated.",
+          data: {
+            booking: {
+              id: created.id,
+              bookingNumber,
+              qrToken,
+              theatreId: show.theatreId,
+              theatreName: show.theatre?.name,
+              screenId: show.screenId,
+              screenName: show.screen?.name,
+              showId: show.id,
+              movieTitle: show.movie?.title,
+              showTime: show.startTime,
+              seats: uniqueCodes,
+              customerName: resolvedCustomerName,
+              customerMobile: resolvedCustomerMobile,
+              paymentMethod: String(paymentMethod).toUpperCase(),
+              counterId: resolvedCounter,
+              cashierName: resolvedCashier,
+              source: "POS",
+              status: "CONFIRMED",
+              ticketAmount: priceBreakdown.ticketAmount,
+              convenienceFee: priceBreakdown.convenienceFee,
+              taxAmount: priceBreakdown.taxAmount,
+              totalAmount: priceBreakdown.totalAmount,
+              createdAt: created.createdAt
+            }
+          }
+        });
+      } finally {
+        for (const lk of acquiredLockKeys) {
+          await redis.del(lk).catch(() => {
+          });
+        }
+      }
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.get(
+  "/:theatreId/pos/transactions",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const dbTheatre = await prisma.theatre.findFirst({ where: { id: theatreId } }).catch(() => null);
+      const targetId = dbTheatre?.id || theatreId;
+      const rawBookings = await prisma.booking.findMany({
+        where: { theatreId: targetId },
+        orderBy: { createdAt: "desc" },
+        take: 150
+      });
+      const bookings = await hydrateTheatreBookings(targetId, rawBookings);
+      const posTransactions = bookings.filter((b) => {
+        const meta = parseTicketMeta(b.ticket);
+        return meta.source === "POS" || String(b.bookingNumber || "").startsWith("POS-") || String(b.payment?.provider || "").startsWith("POS_");
+      }).map((b) => {
+        const meta = parseTicketMeta(b.ticket);
+        const itemSeats = (b.items || []).map(
+          (it) => it.showSeat?.seat ? `${it.showSeat.seat.row}${it.showSeat.seat.number}` : null
+        ).filter(Boolean);
+        const seats = itemSeats.length > 0 ? itemSeats : meta.seats || [];
+        return {
+          id: b.id,
+          bookingNumber: b.bookingNumber,
+          showId: b.showId,
+          movieTitle: b.show?.movie?.title || meta.movieTitle || "Movie",
+          screenId: b.show?.screenId || meta.screenId,
+          screenName: b.show?.screen?.name || meta.screenName || "Screen",
+          showTime: b.show?.startTime,
+          seats,
+          seatCount: seats.length || 1,
+          customerName: meta.customerName || "Walk-in Patron",
+          customerMobile: meta.customerMobile || "N/A",
+          paymentMethod: meta.paymentMethod || b.payment?.provider || "POS_CASH",
+          counterId: meta.counterId || "POS Counter 1",
+          cashierName: meta.cashierName || "Cashier",
+          ticketAmount: Number(b.ticketAmount || 0),
+          convenienceFee: Number(b.convenienceFee || 0),
+          taxAmount: Number(b.taxAmount || 0),
+          totalAmount: Number(b.totalAmount || 0),
+          status: b.status,
+          createdAt: b.createdAt
+        };
+      });
+      return res.json({
+        success: true,
+        data: { transactions: posTransactions }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.get(
+  "/:theatreId/pos/reconciliation",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const dateStr = req.query.date ? String(req.query.date) : (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+      const dayStart = /* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`);
+      const dayEnd = /* @__PURE__ */ new Date(`${dateStr}T23:59:59.999Z`);
+      const rawBookings = await prisma.booking.findMany({
+        where: {
+          theatreId,
+          createdAt: { gte: dayStart, lte: dayEnd }
+        }
+      });
+      const bookings = await hydrateTheatreBookings(theatreId, rawBookings);
+      let cashRevenue = 0;
+      let upiRevenue = 0;
+      let cardRevenue = 0;
+      let ticketsSold = 0;
+      let posTransactionsCount = 0;
+      let cancelledAmount = 0;
+      for (const b of bookings) {
+        const meta = parseTicketMeta(b.ticket);
+        const isPos = meta.source === "POS" || String(b.bookingNumber || "").startsWith("POS-") || String(b.payment?.provider || "").startsWith("POS_");
+        if (!isPos) continue;
+        if (b.status === "CANCELLED" || b.status === "REFUNDED") {
+          cancelledAmount += Number(b.totalAmount || 0);
+          continue;
+        }
+        posTransactionsCount++;
+        const seatCount = b.items?.length || 0 || (Array.isArray(meta.seats) ? meta.seats.length : 1);
+        ticketsSold += seatCount;
+        const method = String(meta.paymentMethod || b.payment?.provider || "POS_CASH").toUpperCase();
+        const amt = Number(b.totalAmount || 0);
+        if (method.includes("UPI")) upiRevenue += amt;
+        else if (method.includes("CARD")) cardRevenue += amt;
+        else cashRevenue += amt;
+      }
+      return res.json({
+        success: true,
+        data: {
+          date: dateStr,
+          summary: {
+            cashRevenue,
+            upiRevenue,
+            cardRevenue,
+            totalPosRevenue: cashRevenue + upiRevenue + cardRevenue,
+            ticketsSold,
+            transactionsCount: posTransactionsCount,
+            cancelledAmount
+          }
+        }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.post(
+  "/:theatreId/shows/:showId/release-expired-locks",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { showId } = req.params;
+      const now = /* @__PURE__ */ new Date();
+      const expired = await prisma.showSeat.updateMany({
+        where: {
+          showId,
+          status: "LOCKED",
+          lockedUntil: { lt: now }
+        },
+        data: {
+          status: "AVAILABLE",
+          lockedBy: null,
+          lockedUntil: null
+        }
+      });
+      return res.json({
+        success: true,
+        message: `Released ${expired.count || 0} expired seat locks.`,
+        data: { releasedCount: expired.count || 0 }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+async function handleBlockSeats(req, res, next) {
+  try {
+    const { theatreId, screenId, seatCode } = req.params;
+    const {
+      seatCodes: bodySeatCodes,
+      reason,
+      category = "MANAGEMENT",
+      securityCode
+    } = req.body || {};
+    const requestedList = Array.isArray(bodySeatCodes) && bodySeatCodes.length > 0 ? bodySeatCodes.map(sanitizeSeatCode) : seatCode ? [sanitizeSeatCode(seatCode)] : [];
+    if (requestedList.length === 0) {
+      throw new ValidationError("At least one seatCode is required to block.");
+    }
+    if (!reason || !String(reason).trim()) {
+      throw new ValidationError("A blocking reason is mandatory for audit compliance.");
+    }
+    if (securityCode) {
+      const secCheck = securityCodeService.verifyAndConsume({
+        theatreId,
+        code: String(securityCode),
+        operation: "SEAT_BLOCK_OVERRIDE",
+        actorUserId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorRole: req.user?.role,
+        ip: req.ip
+      });
+      if (!secCheck.valid) {
+        return res.status(secCheck.statusCode).json({ success: false, message: secCheck.message });
+      }
+    }
+    const screenSeats = await prisma.seat.findMany({ where: { screenId } });
+    const seatIdsToBlock = [];
+    const verifiedCodes = [];
+    for (const code of requestedList) {
+      const match = screenSeats.find((s) => `${s.row}${s.number}`.toUpperCase() === code);
+      if (match) {
+        seatIdsToBlock.push(match.id);
+        verifiedCodes.push(code);
+      }
+    }
+    if (seatIdsToBlock.length === 0) {
+      throw new NotFoundError("Seats", requestedList.join(", "));
+    }
+    await prisma.seat.updateMany({
+      where: { id: { in: seatIdsToBlock }, screenId },
+      data: { status: "BLOCKED" }
+    });
+    const screenShows = await prisma.show.findMany({
+      where: { screenId, status: "ACTIVE" }
+    });
+    for (const sh of screenShows) {
+      await prisma.showSeat.updateMany({
+        where: {
+          showId: sh.id,
+          seatId: { in: seatIdsToBlock },
+          status: { notIn: ["BOOKED", "SOLD"] }
+        },
+        data: { status: "BLOCKED", lockedBy: null, lockedUntil: null }
+      });
+    }
+    const actor = req.user?.name || req.user?.email || "Authorized Operator";
+    const auditEntry = SeatBlockStore.setBlockedSeats({
+      theatreId,
+      screenId,
+      seatCodes: verifiedCodes,
+      category: String(category).toUpperCase(),
+      reason: String(reason).trim(),
+      actor,
+      actorRole: req.user?.role || "THEATRE_MANAGER"
+    });
+    logStaffActivity({
+      theatreId,
+      staffId: req.user?.employeeId || req.user?.userId,
+      actor,
+      actorRole: req.user?.role,
+      action: "SEATS_BLOCKED",
+      details: `Blocked seats [${verifiedCodes.join(", ")}] on screen ${screenId} (${category}): ${reason}`
+    });
+    return res.json({
+      success: true,
+      message: `Blocked ${verifiedCodes.length} seat(s): ${verifiedCodes.join(", ")}`,
+      data: { blockedSeats: verifiedCodes, auditEntry }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+async function handleUnblockSeats(req, res, next) {
+  try {
+    const { theatreId, screenId, seatCode } = req.params;
+    const { seatCodes: bodySeatCodes, reason = "Released by theatre management" } = req.body || {};
+    const requestedList = Array.isArray(bodySeatCodes) && bodySeatCodes.length > 0 ? bodySeatCodes.map(sanitizeSeatCode) : seatCode ? [sanitizeSeatCode(seatCode)] : [];
+    if (requestedList.length === 0) {
+      throw new ValidationError("At least one seatCode is required to unblock.");
+    }
+    const screenSeats = await prisma.seat.findMany({ where: { screenId } });
+    const seatIdsToRelease = [];
+    const verifiedCodes = [];
+    for (const code of requestedList) {
+      const match = screenSeats.find((s) => `${s.row}${s.number}`.toUpperCase() === code);
+      if (match) {
+        seatIdsToRelease.push(match.id);
+        verifiedCodes.push(code);
+      }
+    }
+    if (seatIdsToRelease.length === 0) {
+      throw new NotFoundError("Seats", requestedList.join(", "));
+    }
+    await prisma.seat.updateMany({
+      where: { id: { in: seatIdsToRelease }, screenId },
+      data: { status: "AVAILABLE" }
+    });
+    const screenShows = await prisma.show.findMany({
+      where: { screenId, status: "ACTIVE" }
+    });
+    for (const sh of screenShows) {
+      await prisma.showSeat.updateMany({
+        where: {
+          showId: sh.id,
+          seatId: { in: seatIdsToRelease },
+          status: "BLOCKED"
+        },
+        data: { status: "AVAILABLE" }
+      });
+    }
+    const actor = req.user?.name || req.user?.email || "Authorized Operator";
+    const auditEntry = SeatBlockStore.clearBlockedSeats({
+      theatreId,
+      screenId,
+      seatCodes: verifiedCodes,
+      reason: String(reason).trim(),
+      actor,
+      actorRole: req.user?.role || "THEATRE_MANAGER"
+    });
+    logStaffActivity({
+      theatreId,
+      staffId: req.user?.employeeId || req.user?.userId,
+      actor,
+      actorRole: req.user?.role,
+      action: "SEATS_UNBLOCKED",
+      details: `Unblocked seats [${verifiedCodes.join(", ")}] on screen ${screenId}: ${reason}`
+    });
+    return res.json({
+      success: true,
+      message: `Unblocked ${verifiedCodes.length} seat(s): ${verifiedCodes.join(", ")}`,
+      data: { unblockedSeats: verifiedCodes, auditEntry }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+router4.post(
+  "/:theatreId/screens/:screenId/seats/block",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorizeScreen("screenId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER", "FLOOR_SUPERVISOR"),
+  handleBlockSeats
+);
+router4.post(
+  "/:theatreId/screens/:screenId/seats/:seatCode/block",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorizeScreen("screenId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER", "FLOOR_SUPERVISOR"),
+  handleBlockSeats
+);
+router4.post(
+  "/:theatreId/screens/:screenId/seats/unblock",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorizeScreen("screenId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER", "FLOOR_SUPERVISOR"),
+  handleUnblockSeats
+);
+router4.post(
+  "/:theatreId/screens/:screenId/seats/:seatCode/release",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorizeScreen("screenId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER", "FLOOR_SUPERVISOR"),
+  handleUnblockSeats
+);
+router4.get(
+  "/:theatreId/screens/:screenId/blocking-history",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorizeScreen("screenId"),
+  async (req, res) => {
+    const { theatreId, screenId } = req.params;
+    const history = SeatBlockStore.getHistory(theatreId, screenId === "ALL" ? void 0 : screenId, 200);
+    const activeBlocks = screenId !== "ALL" ? SeatBlockStore.getActiveMap(theatreId, screenId) : {};
+    return res.json({
+      success: true,
+      data: { history, activeBlocks }
+    });
+  }
+);
+router4.get(
+  "/:theatreId/staff-roster",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res) => {
+    const { theatreId } = req.params;
+    const normT = normTheatre(theatreId);
+    const staffList = readJsonArray(STAFF_ROSTER_FILE).filter((s) => normTheatre(s.theatreId) === normT);
+    const adminManagers = TheatreManagersStore.loadAll().filter((m) => normTheatre(m.theatreId) === normT).map((m) => ({
+      id: m.id,
+      theatreId: m.theatreId,
+      employeeId: m.employeeId,
+      name: m.fullName,
+      email: m.email,
+      mobile: m.mobile,
+      role: m.assignedRole,
+      designation: m.assignedRole.replace(/_/g, " "),
+      department: "MANAGEMENT",
+      assignedScreens: m.assignedScreens,
+      assignedScreen: (m.assignedScreens || []).join(", "),
+      assignedCounter: m.assignedCounter || null,
+      shift: "GENERAL",
+      workingHours: "09:00 - 18:00",
+      permissions: ["MANAGE_SHOWS", "BLOCK_SEATS", "VIEW_BOOKINGS", "POS_CHECKOUT"],
+      status: m.status,
+      attendanceStatus: "OFF_DUTY",
+      source: "ADMIN_PROVISIONED",
+      lastLoginAt: m.lastLoginAt,
+      createdAt: m.invitedAt
+    }));
+    const mergedMap = /* @__PURE__ */ new Map();
+    for (const m of adminManagers) mergedMap.set(m.email.toLowerCase(), m);
+    for (const s of staffList) mergedMap.set((s.email || s.id).toLowerCase(), s);
+    let combined = Array.from(mergedMap.values());
+    const requesterRole = String(req.user?.role || "").toUpperCase();
+    if (!["SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER"].includes(requesterRole)) {
+      const myScreens = Array.isArray(req.user?.assignedScreens) ? req.user.assignedScreens : [];
+      combined = combined.filter(
+        (emp) => emp.email?.toLowerCase() === req.user?.email?.toLowerCase() || myScreens.includes("ALL") || Array.isArray(emp.assignedScreens) && emp.assignedScreens.some((sc) => myScreens.includes(sc))
+      );
+    }
+    return res.json({
+      success: true,
+      data: { staff: combined }
+    });
+  }
+);
+router4.post(
+  "/:theatreId/staff-roster",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const body = req.body || {};
+      if (!body.name || !body.email) {
+        throw new ValidationError("Employee name and email are required.");
+      }
+      const list = readJsonArray(STAFF_ROSTER_FILE);
+      const employeeId = String(body.employeeId || `EMP-${Date.now().toString().slice(-4)}`).toUpperCase();
+      const assignedScreens = Array.isArray(body.assignedScreens) ? body.assignedScreens : body.assignedScreen ? [body.assignedScreen] : ["ALL"];
+      const newStaff = {
+        id: `STF-${Date.now()}-${crypto5.randomBytes(2).toString("hex").toUpperCase()}`,
+        theatreId,
+        employeeId,
+        name: String(body.name).trim(),
+        email: String(body.email).trim().toLowerCase(),
+        mobile: String(body.mobile || "").trim(),
+        role: String(body.role || "BOOKING_EXECUTIVE").toUpperCase(),
+        designation: body.designation || body.role || "Booking Counter Executive",
+        department: body.department || "OPERATIONS",
+        shift: body.shift || "MORNING",
+        workingHours: body.workingHours || "09:30 - 18:30",
+        assignedScreens,
+        assignedScreen: assignedScreens.join(", "),
+        assignedCounter: body.assignedCounter || null,
+        permissions: Array.isArray(body.permissions) ? body.permissions : ["POS_CHECKOUT", "TICKET_SCAN"],
+        status: body.status || "ACTIVE",
+        attendanceStatus: "OFF_DUTY",
+        createdBy: req.user?.email || "Theatre Owner",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      list.unshift(newStaff);
+      writeJsonArray(STAFF_ROSTER_FILE, list);
+      logStaffActivity({
+        theatreId,
+        staffId: newStaff.id,
+        actor: req.user?.email || "Theatre Owner",
+        actorRole: req.user?.role,
+        action: "EMPLOYEE_CREATED",
+        details: `Allocated ${newStaff.name} (${newStaff.employeeId}) as ${newStaff.role} on screens [${assignedScreens.join(", ")}] & counter ${newStaff.assignedCounter || "None"}`
+      });
+      return res.status(201).json({ success: true, data: { staff: newStaff } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.put(
+  "/:theatreId/staff-roster/:staffId",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  (req, res, next) => {
+    try {
+      const { theatreId, staffId } = req.params;
+      const body = req.body || {};
+      const list = readJsonArray(STAFF_ROSTER_FILE);
+      const idx = list.findIndex((s) => (s.id === staffId || s.employeeId === staffId) && normTheatre(s.theatreId) === normTheatre(theatreId));
+      if (idx < 0) {
+        return res.status(404).json({ success: false, message: "Staff member not found in roster." });
+      }
+      const assignedScreens = Array.isArray(body.assignedScreens) ? body.assignedScreens : body.assignedScreen !== void 0 ? body.assignedScreen ? [body.assignedScreen] : [] : list[idx].assignedScreens;
+      list[idx] = {
+        ...list[idx],
+        ...body,
+        assignedScreens,
+        assignedScreen: Array.isArray(assignedScreens) ? assignedScreens.join(", ") : list[idx].assignedScreen,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      writeJsonArray(STAFF_ROSTER_FILE, list);
+      logStaffActivity({
+        theatreId,
+        staffId,
+        actor: req.user?.email || "Theatre Owner",
+        actorRole: req.user?.role,
+        action: "EMPLOYEE_UPDATED",
+        details: `Updated assignment for ${list[idx].name} (status=${list[idx].status}, counter=${list[idx].assignedCounter || "None"}, screens=[${(list[idx].assignedScreens || []).join(", ")}])`
+      });
+      return res.json({ success: true, data: { staff: list[idx] } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.post(
+  "/:theatreId/staff-roster/:staffId/attendance",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  (req, res) => {
+    const { theatreId, staffId } = req.params;
+    const { type = "CHECK_IN", counter, notes } = req.body || {};
+    const list = readJsonArray(STAFF_ROSTER_FILE);
+    const idx = list.findIndex((s) => s.id === staffId && normTheatre(s.theatreId) === normTheatre(theatreId));
+    const attStatus = type === "CHECK_IN" ? "ON_DUTY" : "OFF_DUTY";
+    if (idx >= 0) {
+      list[idx].attendanceStatus = attStatus;
+      list[idx].lastAttendanceAt = (/* @__PURE__ */ new Date()).toISOString();
+      writeJsonArray(STAFF_ROSTER_FILE, list);
+    }
+    const attLogs = readJsonArray(STAFF_ATTENDANCE_FILE);
+    const record = {
+      id: `ATT-${Date.now()}`,
+      theatreId,
+      staffId,
+      staffName: idx >= 0 ? list[idx].name : staffId,
+      type,
+      counter: counter || (idx >= 0 ? list[idx].assignedCounter : null),
+      notes: notes || "",
+      recordedBy: req.user?.email || "Operator",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    attLogs.unshift(record);
+    writeJsonArray(STAFF_ATTENDANCE_FILE, attLogs.slice(0, 1500));
+    logStaffActivity({
+      theatreId,
+      staffId,
+      actor: req.user?.email || "Operator",
+      action: `STAFF_${type}`,
+      details: `${record.staffName} marked ${type}${record.counter ? ` at ${record.counter}` : ""}`
+    });
+    return res.json({ success: true, data: { record } });
+  }
+);
+router4.get("/:theatreId/staff-shifts", authenticate, authorizeTheatre("theatreId"), (req, res) => {
+  const { theatreId } = req.params;
+  const normT = normTheatre(theatreId);
+  const roster = readJsonArray(STAFF_ROSTER_FILE).filter((s) => normTheatre(s.theatreId) === normT);
+  const shifts = roster.map((s) => ({
+    staffId: s.id,
+    employeeId: s.employeeId,
+    name: s.name,
+    role: s.role,
+    shift: s.shift || "MORNING",
+    workingHours: s.workingHours || "09:30 - 18:30",
+    assignedCounter: s.assignedCounter,
+    assignedScreens: s.assignedScreens,
+    attendanceStatus: s.attendanceStatus || "OFF_DUTY"
+  }));
+  return res.json({ success: true, data: { shifts } });
+});
+router4.get("/:theatreId/staff-activity", authenticate, authorizeTheatre("theatreId"), (req, res) => {
+  const { theatreId } = req.params;
+  const normT = normTheatre(theatreId);
+  const staffAct = readJsonArray(STAFF_ACTIVITY_FILE).filter((a) => normTheatre(a.theatreId) === normT);
+  const mgrAct = TheatreManagersStore.loadActivity({ theatreId, limit: 100 });
+  const combined = [...staffAct, ...mgrAct].sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  );
+  return res.json({ success: true, data: { activity: combined.slice(0, 150) } });
+});
+router4.get(
+  "/:theatreId/bookings",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const { search, date, showId, screenId, showTime, source, status, format } = req.query;
+      const rawBookings = await prisma.booking.findMany({
+        where: { theatreId },
+        orderBy: { createdAt: "desc" },
+        take: 400
+      });
+      const bookings = await hydrateTheatreBookings(theatreId, rawBookings);
+      const requesterRole = String(req.user?.role || "").toUpperCase();
+      const canViewFullPii = [
+        "SUPER_ADMIN",
+        "ADMIN",
+        "THEATRE_ADMIN",
+        "THEATRE_OWNER",
+        "THEATRE_MANAGER",
+        "ASSISTANT_MANAGER",
+        "BOOKING_EXECUTIVE"
+      ].includes(requesterRole);
+      const assignedScreens = Array.isArray(req.user?.assignedScreens) ? req.user.assignedScreens : [];
+      const enforceScreenFilter = assignedScreens.length > 0 && !assignedScreens.includes("ALL") && !isPrivilegeExemptFromCode(requesterRole);
+      const maskPhone = (p) => {
+        if (!p || p === "N/A") return "N/A";
+        if (canViewFullPii) return p;
+        return p.length >= 4 ? `******${p.slice(-4)}` : "****";
+      };
+      let rows = bookings.map((b) => {
+        const meta = parseTicketMeta(b.ticket);
+        const itemSeats = (b.items || []).map((it) => it.showSeat?.seat ? `${it.showSeat.seat.row}${it.showSeat.seat.number}` : null).filter(Boolean);
+        const seats = itemSeats.length > 0 ? itemSeats : Array.isArray(meta.seats) ? meta.seats : [];
+        const isPos = meta.source === "POS" || String(b.bookingNumber || "").startsWith("POS-") || String(b.payment?.provider || "").startsWith("POS_");
+        const resolvedScreenId = b.show?.screenId || meta.screenId || "";
+        const resolvedScreenName = b.show?.screen?.name || meta.screenName || "Screen 1";
+        const showStartIso = b.show?.startTime ? parsePgUtcDate(b.show.startTime).toISOString() : "";
+        const rawCustomerName = meta.customerName || b.user?.name || "CineVenue Patron";
+        const rawCustomerMobile = meta.customerMobile || b.user?.mobile || "N/A";
+        const rawCustomerEmail = meta.customerEmail || b.user?.email || "N/A";
+        return {
+          id: b.id,
+          bookingNumber: b.bookingNumber,
+          customerName: rawCustomerName,
+          customerMobile: maskPhone(rawCustomerMobile),
+          customerEmail: canViewFullPii ? rawCustomerEmail : "Restricted",
+          movieTitle: b.show?.movie?.title || meta.movieTitle || "Movie",
+          theatreId: b.theatreId,
+          theatreName: b.show?.theatre?.name || meta.theatreName || "CineVenue Theatre",
+          screenId: resolvedScreenId,
+          screenName: resolvedScreenName,
+          bookingDate: b.createdAt ? parsePgUtcDate(b.createdAt).toISOString() : "",
+          showId: b.showId,
+          showDate: showStartIso ? showStartIso.split("T")[0] : "",
+          showTime: showStartIso ? new Date(showStartIso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : meta.showTime || "",
+          ticketCount: seats.length || 1,
+          seats,
+          ticketAmount: Number(b.ticketAmount || 0),
+          convenienceFee: Number(b.convenienceFee || 0),
+          taxAmount: Number(b.taxAmount || 0),
+          totalAmount: Number(b.totalAmount || 0),
+          paymentMethod: meta.paymentMethod || b.payment?.provider || "ONLINE",
+          paymentStatus: b.payment?.status || (b.status === "CONFIRMED" ? "SUCCESS" : b.status),
+          refundAmount: b.status === "REFUNDED" || b.payment?.status === "REFUNDED" ? Number(b.totalAmount || 0) : 0,
+          status: b.status,
+          source: isPos ? "POS" : "ONLINE",
+          counterId: meta.counterId || null,
+          cashierName: meta.cashierName || null
+        };
+      }).filter((row) => {
+        if (enforceScreenFilter && row.screenId && !assignedScreens.includes(row.screenId)) return false;
+        if (screenId && screenId !== "ALL" && row.screenId !== String(screenId)) return false;
+        if (showId && row.showId !== String(showId)) return false;
+        if (source && source !== "ALL" && row.source !== String(source).toUpperCase()) return false;
+        if (status && status !== "ALL" && row.status !== String(status).toUpperCase()) return false;
+        if (date && row.showDate !== String(date) && !row.bookingDate.startsWith(String(date))) return false;
+        if (showTime && !row.showTime.toLowerCase().includes(String(showTime).toLowerCase())) return false;
+        if (search) {
+          const q = String(search).trim().toLowerCase();
+          const match = row.bookingNumber.toLowerCase().includes(q) || row.customerName.toLowerCase().includes(q) || row.customerMobile.toLowerCase().includes(q) || row.movieTitle.toLowerCase().includes(q);
+          if (!match) return false;
+        }
+        return true;
+      });
+      if (format === "csv") {
+        if (!canViewFullPii) {
+          throw new ForbiddenError("You are not authorized to export customer booking records.");
+        }
+        const headers = [
+          "Booking ID",
+          "Customer Name",
+          "Mobile",
+          "Movie",
+          "Theatre",
+          "Screen",
+          "Booking Date",
+          "Show Date",
+          "Show Time",
+          "Tickets",
+          "Seats",
+          "Total Amount",
+          "Payment Method",
+          "Status",
+          "Source"
+        ];
+        const csvLines = [
+          headers.join(","),
+          ...rows.map(
+            (r) => [
+              r.bookingNumber,
+              `"${r.customerName.replace(/"/g, '""')}"`,
+              r.customerMobile,
+              `"${r.movieTitle.replace(/"/g, '""')}"`,
+              `"${r.theatreName.replace(/"/g, '""')}"`,
+              `"${r.screenName.replace(/"/g, '""')}"`,
+              r.bookingDate,
+              r.showDate,
+              `"${r.showTime}"`,
+              r.ticketCount,
+              `"${r.seats.join(" ")}"`,
+              r.totalAmount,
+              r.paymentMethod,
+              r.status,
+              r.source
+            ].join(",")
+          )
+        ];
+        logStaffActivity({
+          theatreId,
+          actor: req.user?.email || "Authorized User",
+          actorRole: req.user?.role,
+          action: "BOOKINGS_EXPORTED_CSV",
+          details: `Exported ${rows.length} bookings CSV report`
+        });
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="bookings_${theatreId}_${Date.now()}.csv"`);
+        return res.send(csvLines.join("\n"));
+      }
+      return res.json({
+        success: true,
+        count: rows.length,
+        data: { bookings: rows }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.post(
+  "/:theatreId/bookings/:bookingId/cancel-refund",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  async (req, res, next) => {
+    try {
+      const { theatreId, bookingId } = req.params;
+      const { refund = true, reason = "Cancelled by theatre management", securityCode } = req.body || {};
+      const isManager = !isPrivilegeExemptFromCode(req.user?.role);
+      if (isManager || securityCode) {
+        const secCheck = securityCodeService.verifyAndConsume({
+          theatreId,
+          code: String(securityCode || ""),
+          operation: "REFUND_CANCELLATION",
+          actorUserId: req.user?.userId,
+          actorEmail: req.user?.email,
+          actorRole: req.user?.role,
+          ip: req.ip
+        });
+        if (!secCheck.valid) {
+          return res.status(secCheck.statusCode).json({ success: false, message: secCheck.message });
+        }
+      }
+      const booking = await prisma.booking.findFirst({
+        where: {
+          theatreId,
+          OR: [{ id: bookingId }, { bookingNumber: bookingId }]
+        },
+        include: { items: true }
+      });
+      if (!booking) {
+        throw new NotFoundError("Booking", bookingId);
+      }
+      const nextStatus = refund ? "REFUNDED" : "CANCELLED";
+      const updated = await prisma.booking.update({
+        where: { id: booking.id },
+        data: { status: nextStatus }
+      });
+      const bookingItemsList = Array.isArray(booking.items) && booking.items.length > 0 ? booking.items : await prisma.bookingItem.findMany({ where: { bookingId: booking.id } }).catch(() => []);
+      const ssIds = bookingItemsList.map((it) => it.showSeatId).filter(Boolean);
+      if (ssIds.length > 0) {
+        await prisma.showSeat.updateMany({
+          where: { id: { in: ssIds }, showId: booking.showId },
+          data: { status: "AVAILABLE", lockedBy: null, lockedUntil: null }
+        });
+      }
+      await prisma.payment.updateMany({
+        where: { bookingId: booking.id },
+        data: { status: refund ? "REFUNDED" : "FAILED" }
+      }).catch(() => {
+      });
+      logStaffActivity({
+        theatreId,
+        actor: req.user?.email || "Operator",
+        actorRole: req.user?.role,
+        action: refund ? "BOOKING_REFUNDED" : "BOOKING_CANCELLED",
+        details: `Marked booking ${booking.bookingNumber} as ${nextStatus}. Reason: ${reason}`
+      });
+      return res.json({
+        success: true,
+        message: `Booking ${booking.bookingNumber} ${nextStatus.toLowerCase()} and seats released.`,
+        data: { booking: updated }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+async function computeAnalyticsForTheatre(theatreId, period, startDate, endDate, screenIdFilter, assignedScreens, isPrivileged = true) {
+  const { start, end, prevStart, prevEnd } = resolvePeriodBounds(period, startDate, endDate);
+  const [rawScreens, rawShows, rawMovies, rawBookings] = await Promise.all([
+    prisma.screen.findMany({ where: { theatreId } }),
+    prisma.show.findMany({ where: { theatreId } }),
+    prisma.movie.findMany({}).catch(() => []),
+    prisma.booking.findMany({
+      where: {
+        theatreId,
+        createdAt: { gte: prevStart, lte: end }
+      },
+      orderBy: { createdAt: "desc" }
+    })
+  ]);
+  const screenIdsList = rawScreens.map((s) => s.id).filter(Boolean);
+  const rawSeats = screenIdsList.length > 0 ? await prisma.seat.findMany({ where: { screenId: { in: screenIdsList } } }).catch(() => []) : [];
+  const seatsByScreen = /* @__PURE__ */ new Map();
+  for (const st of rawSeats) {
+    const arr = seatsByScreen.get(st.screenId) || [];
+    arr.push(st);
+    seatsByScreen.set(st.screenId, arr);
+  }
+  const screens = rawScreens.map((sc) => ({
+    ...sc,
+    seats: sc.seats || seatsByScreen.get(sc.id) || []
+  }));
+  const movieById = new Map(rawMovies.map((m) => [m.id, m]));
+  const screenById = new Map(screens.map((sc) => [sc.id, sc]));
+  const shows = rawShows.map((sh) => ({
+    ...sh,
+    movie: sh.movie || movieById.get(sh.movieId) || null,
+    screen: sh.screen || screenById.get(sh.screenId) || null
+  }));
+  const allBookings = await hydrateTheatreBookings(theatreId, rawBookings);
+  const enforceScreenScope = !isPrivileged && Array.isArray(assignedScreens) && assignedScreens.length > 0 && !assignedScreens.includes("ALL");
+  const permittedScreenIds = new Set(
+    screens.filter((s) => !enforceScreenScope || assignedScreens.includes(s.id)).filter((s) => !screenIdFilter || screenIdFilter === "ALL" || s.id === screenIdFilter).map((s) => s.id)
+  );
+  const filterBookingsByWindow = (wStart, wEnd) => allBookings.filter((b) => {
+    const t = parsePgUtcDate(b.createdAt).getTime();
+    if (isNaN(t) || t < wStart.getTime() || t > wEnd.getTime()) return false;
+    const scId = b.show?.screenId || parseTicketMeta(b.ticket).screenId;
+    if (scId && permittedScreenIds.size > 0 && !permittedScreenIds.has(scId)) return false;
+    return true;
+  });
+  const currentBookings = filterBookingsByWindow(start, end);
+  const previousBookings = filterBookingsByWindow(prevStart, prevEnd);
+  const summarize = (list) => {
+    let totalBookings = 0;
+    let totalTicketsSold = 0;
+    let totalRevenue = 0;
+    let onlineBookings = 0;
+    let onlineRevenue = 0;
+    let posBookings = 0;
+    let posRevenue = 0;
+    let cancelledBookings = 0;
+    let refundAmounts = 0;
+    let convenienceFees = 0;
+    let taxes = 0;
+    for (const b of list) {
+      const meta = parseTicketMeta(b.ticket);
+      const isPos = meta.source === "POS" || String(b.bookingNumber || "").startsWith("POS-") || String(b.payment?.provider || "").startsWith("POS_");
+      if (b.status === "CANCELLED" || b.status === "REFUNDED") {
+        cancelledBookings++;
+        if (b.status === "REFUNDED" || b.payment?.status === "REFUNDED") {
+          refundAmounts += Number(b.totalAmount || 0);
+        }
+        continue;
+      }
+      if (b.status !== "CONFIRMED") continue;
+      totalBookings++;
+      const tixCount = b.items?.length || 0 || (Array.isArray(meta.seats) ? meta.seats.length : 1);
+      totalTicketsSold += tixCount;
+      const amt = Number(b.totalAmount || 0);
+      totalRevenue += amt;
+      convenienceFees += Number(b.convenienceFee || 0);
+      taxes += Number(b.taxAmount || 0);
+      if (isPos) {
+        posBookings++;
+        posRevenue += amt;
+      } else {
+        onlineBookings++;
+        onlineRevenue += amt;
+      }
+    }
+    return {
+      totalBookings,
+      totalTicketsSold,
+      totalRevenue,
+      onlineBookings,
+      onlineRevenue,
+      posBookings,
+      posRevenue,
+      cancelledBookings,
+      refundAmounts,
+      convenienceFees,
+      taxes,
+      netTicketRevenue: Math.max(0, totalRevenue - convenienceFees - taxes)
+    };
+  };
+  const currSummary = summarize(currentBookings);
+  const prevSummary = summarize(previousBookings);
+  const pctDelta = (curr, prev) => {
+    if (prev === 0) return curr > 0 ? 100 : 0;
+    return Number(((curr - prev) / prev * 100).toFixed(1));
+  };
+  const screenPerformance = screens.filter((s) => permittedScreenIds.has(s.id)).map((scr) => {
+    const scrShows = shows.filter((sh) => sh.screenId === scr.id);
+    const scrBookings = currentBookings.filter(
+      (b) => b.status === "CONFIRMED" && (b.show?.screenId === scr.id || parseTicketMeta(b.ticket).screenId === scr.id)
+    );
+    const ticketsSold = scrBookings.reduce(
+      (acc, b) => acc + (b.items?.length || 0 || (parseTicketMeta(b.ticket).seats?.length || 1)),
+      0
+    );
+    const revenue = scrBookings.reduce((acc, b) => acc + Number(b.totalAmount || 0), 0);
+    const capacityPerShow = scr.seats?.length || scr.capacity || 100;
+    const totalShowCapacity = Math.max(capacityPerShow, scrShows.length * capacityPerShow);
+    const occupancyPercentage = totalShowCapacity > 0 ? Number(Math.min(100, ticketsSold / totalShowCapacity * 100).toFixed(1)) : 0;
+    return {
+      screenId: scr.id,
+      screenName: scr.name,
+      capacity: capacityPerShow,
+      showsCount: scrShows.length,
+      bookingsCount: scrBookings.length,
+      ticketsSold,
+      revenue,
+      occupancyPercentage
+    };
+  });
+  const showMap = /* @__PURE__ */ new Map();
+  for (const b of currentBookings.filter((bk) => bk.status === "CONFIRMED")) {
+    const shId = b.showId;
+    const meta = parseTicketMeta(b.ticket);
+    const existing = showMap.get(shId) || {
+      showId: shId,
+      movieTitle: b.show?.movie?.title || meta.movieTitle || "Movie",
+      screenName: b.show?.screen?.name || meta.screenName || "Screen",
+      startTime: b.show?.startTime,
+      bookingsCount: 0,
+      ticketsSold: 0,
+      revenue: 0
+    };
+    existing.bookingsCount += 1;
+    existing.ticketsSold += b.items?.length || 0 || (meta.seats?.length || 1);
+    existing.revenue += Number(b.totalAmount || 0);
+    showMap.set(shId, existing);
+  }
+  const showWisePerformance = Array.from(showMap.values()).sort((a, b) => b.revenue - a.revenue);
+  const paymentBreakdownMap = /* @__PURE__ */ new Map();
+  const empPosMap = /* @__PURE__ */ new Map();
+  for (const b of currentBookings.filter((bk) => bk.status === "CONFIRMED")) {
+    const meta = parseTicketMeta(b.ticket);
+    const method = String(meta.paymentMethod || b.payment?.provider || "ONLINE").toUpperCase();
+    const pEntry = paymentBreakdownMap.get(method) || { method, count: 0, amount: 0 };
+    pEntry.count += 1;
+    pEntry.amount += Number(b.totalAmount || 0);
+    paymentBreakdownMap.set(method, pEntry);
+    const isPos = meta.source === "POS" || String(b.bookingNumber || "").startsWith("POS-");
+    if (isPos) {
+      const cashier = meta.cashierName || "POS Operator";
+      const eEntry = empPosMap.get(cashier) || {
+        employee: cashier,
+        counter: meta.counterId || "POS Counter 1",
+        bookingsCount: 0,
+        ticketsSold: 0,
+        revenue: 0
+      };
+      eEntry.bookingsCount += 1;
+      eEntry.ticketsSold += b.items?.length || 0 || (meta.seats?.length || 1);
+      eEntry.revenue += Number(b.totalAmount || 0);
+      empPosMap.set(cashier, eEntry);
+    }
+  }
+  const totalSeatCapacityAllScreens = screenPerformance.reduce((sum, s) => sum + s.capacity * Math.max(1, s.showsCount), 0);
+  const overallOccupancy = totalSeatCapacityAllScreens > 0 ? Number(Math.min(100, currSummary.totalTicketsSold / totalSeatCapacityAllScreens * 100).toFixed(1)) : 0;
+  return {
+    period,
+    dateRange: { start: start.toISOString(), end: end.toISOString() },
+    summary: {
+      ...currSummary,
+      occupancyPercentage: overallOccupancy,
+      activeShowsCount: shows.filter((sh) => permittedScreenIds.has(sh.screenId) && sh.status === "ACTIVE").length,
+      deltas: {
+        revenuePct: pctDelta(currSummary.totalRevenue, prevSummary.totalRevenue),
+        bookingsPct: pctDelta(currSummary.totalBookings, prevSummary.totalBookings),
+        ticketsPct: pctDelta(currSummary.totalTicketsSold, prevSummary.totalTicketsSold)
+      }
+    },
+    screenWisePerformance: screenPerformance,
+    showWisePerformance,
+    paymentMethodBreakdown: Array.from(paymentBreakdownMap.values()),
+    employeeWisePosPerformance: Array.from(empPosMap.values()),
+    recentBookings: currentBookings.slice(0, 20).map((b) => {
+      const meta = parseTicketMeta(b.ticket);
+      return {
+        id: b.id,
+        bookingNumber: b.bookingNumber,
+        movieTitle: b.show?.movie?.title || meta.movieTitle || "Movie",
+        screenName: b.show?.screen?.name || meta.screenName || "Screen",
+        customerName: meta.customerName || "Patron",
+        source: meta.source || (String(b.bookingNumber || "").startsWith("POS-") ? "POS" : "ONLINE"),
+        paymentMethod: meta.paymentMethod || b.payment?.provider || "ONLINE",
+        totalAmount: Number(b.totalAmount || 0),
+        status: b.status,
+        createdAt: b.createdAt
+      };
+    })
+  };
+}
+router4.get(
+  "/:theatreId/bi-analytics",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const period = String(req.query.period || "daily").toLowerCase();
+      const startDate = req.query.startDate ? String(req.query.startDate) : void 0;
+      const endDate = req.query.endDate ? String(req.query.endDate) : void 0;
+      const screenId = req.query.screenId ? String(req.query.screenId) : void 0;
+      const format = req.query.format ? String(req.query.format) : void 0;
+      const report = await computeAnalyticsForTheatre(
+        theatreId,
+        period,
+        startDate,
+        endDate,
+        screenId,
+        req.user?.assignedScreens,
+        isPrivilegeExemptFromCode(req.user?.role)
+      );
+      if (format === "csv") {
+        const lines = [
+          `CineVenue Analytics Report (${period.toUpperCase()})`,
+          `Theatre ID,${theatreId}`,
+          `Range,"${report.dateRange.start} to ${report.dateRange.end}"`,
+          "",
+          "KPI Summary",
+          `Total Bookings,${report.summary.totalBookings}`,
+          `Total Tickets Sold,${report.summary.totalTicketsSold}`,
+          `Total Revenue,${report.summary.totalRevenue}`,
+          `Online Bookings,${report.summary.onlineBookings}`,
+          `Online Revenue,${report.summary.onlineRevenue}`,
+          `POS Bookings,${report.summary.posBookings}`,
+          `POS Revenue,${report.summary.posRevenue}`,
+          `Cancelled Bookings,${report.summary.cancelledBookings}`,
+          `Refund Amounts,${report.summary.refundAmounts}`,
+          `Occupancy Percentage,${report.summary.occupancyPercentage}%`,
+          "",
+          "Screen-Wise Breakdown",
+          "Screen Name,Capacity,Shows,Bookings,Tickets Sold,Revenue,Occupancy %",
+          ...report.screenWisePerformance.map(
+            (s) => `"${s.screenName}",${s.capacity},${s.showsCount},${s.bookingsCount},${s.ticketsSold},${s.revenue},${s.occupancyPercentage}%`
+          ),
+          "",
+          "Payment Method Breakdown",
+          "Method,Transactions,Amount",
+          ...report.paymentMethodBreakdown.map((p) => `${p.method},${p.count},${p.amount}`)
+        ];
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="analytics_${theatreId}_${period}_${Date.now()}.csv"`);
+        return res.send(lines.join("\n"));
+      }
+      return res.json({ success: true, data: report });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+router4.get(
+  "/:theatreId/dashboard-metrics",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  async (req, res, next) => {
+    try {
+      const { theatreId } = req.params;
+      const filter = String(req.query.filter || "today");
+      const startDate = req.query.startDate ? String(req.query.startDate) : void 0;
+      const endDate = req.query.endDate ? String(req.query.endDate) : void 0;
+      const periodMap = {
+        today: "daily",
+        yesterday: "yesterday",
+        "7d": "weekly",
+        "30d": "monthly",
+        custom: "custom"
+      };
+      const analytics = await computeAnalyticsForTheatre(
+        theatreId,
+        periodMap[filter] || "daily",
+        startDate,
+        endDate,
+        void 0,
+        req.user?.assignedScreens,
+        isPrivilegeExemptFromCode(req.user?.role)
+      );
+      const s = analytics.summary;
+      const meanTicketPrice = s.totalTicketsSold > 0 ? Number((s.totalRevenue / s.totalTicketsSold).toFixed(1)) : 0;
+      return res.json({
+        success: true,
+        data: {
+          grossRevenue: s.totalRevenue,
+          ticketsAdmitted: s.totalTicketsSold,
+          meanTicketPrice,
+          occupancyRatio: s.occupancyPercentage,
+          confirmedBookingsCount: s.totalBookings,
+          activeShowsCount: s.activeShowsCount,
+          onlineBookingsCount: s.onlineBookings,
+          posBookingsCount: s.posBookings,
+          cancelledBookingsCount: s.cancelledBookings,
+          refundsAmount: s.refundAmounts,
+          financials: {
+            grossRevenue: s.totalRevenue,
+            netTicketRevenue: s.netTicketRevenue,
+            convenienceFees: s.convenienceFees,
+            taxes: s.taxes,
+            refundsAmount: s.refundAmounts,
+            onlineRevenue: s.onlineRevenue,
+            posRevenue: s.posRevenue
+          },
+          screenWisePerformance: analytics.screenWisePerformance
+        }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+var theatreAdvancedOps_routes_default = router4;
+
+// server/modules/theatres/securityCode.routes.ts
+import { Router as Router6 } from "express";
+var adminSecurityCodeRouter = Router6();
+var theatreSecurityCodeRouter = Router6();
+adminSecurityCodeRouter.use(authenticate, authorize("SUPER_ADMIN", "ADMIN"));
+adminSecurityCodeRouter.get("/", (req, res) => {
+  const { theatreId, managerId, status } = req.query;
+  const codes = securityCodeService.listCodes({
+    theatreId: theatreId ? String(theatreId) : void 0,
+    managerId: managerId ? String(managerId) : void 0,
+    status: status ? String(status) : void 0
+  });
+  const logs = securityCodeService.loadLogs(
+    theatreId ? String(theatreId) : void 0,
+    managerId ? String(managerId) : void 0,
+    100
+  );
+  return res.json({ success: true, data: { codes, logs } });
+});
+adminSecurityCodeRouter.post("/", (req, res, next) => {
+  try {
+    const {
+      theatreId,
+      managerId,
+      managerName,
+      managerEmail,
+      employeeId,
+      shift,
+      allowedOperations,
+      singleUse,
+      validFrom,
+      expiresInHours,
+      expiresAt
+    } = req.body || {};
+    if (!theatreId || !managerId) {
+      return res.status(400).json({
+        success: false,
+        message: "theatreId and managerId are required."
+      });
+    }
+    const mgr = TheatreManagersStore.findById(String(managerId));
+    const result = securityCodeService.generateCode({
+      theatreId: String(theatreId),
+      managerId: mgr?.id || String(managerId),
+      managerName: managerName || mgr?.fullName || "Assigned Manager",
+      managerEmail: managerEmail || mgr?.email || "manager@cinevenue.com",
+      employeeId: employeeId || mgr?.employeeId,
+      shift: shift || "GENERAL_SHIFT",
+      allowedOperations: Array.isArray(allowedOperations) ? allowedOperations : ["ALL"],
+      singleUse: singleUse !== void 0 ? Boolean(singleUse) : true,
+      validFrom,
+      expiresInHours,
+      expiresAt,
+      createdBy: req.user?.email || "superadmin@cinevenue.com",
+      createdByRole: req.user?.role || "SUPER_ADMIN"
+    });
+    return res.status(201).json({
+      success: true,
+      message: "Shift security code allocated. Copy and share securely\u2014this code will not be shown again.",
+      data: result
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+adminSecurityCodeRouter.post("/:codeId/revoke", (req, res) => {
+  const { codeId } = req.params;
+  const updated = securityCodeService.revokeCode(
+    codeId,
+    req.user?.email || "Super Admin",
+    req.body?.reason
+  );
+  if (!updated) {
+    return res.status(404).json({ success: false, message: "Security code not found." });
+  }
+  return res.json({ success: true, message: "Security code revoked.", data: { record: updated } });
+});
+theatreSecurityCodeRouter.get(
+  "/:theatreId/security-codes",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  (req, res) => {
+    const { theatreId } = req.params;
+    const isManagerOnly = !["SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"].includes(req.user?.role || "");
+    const codes = securityCodeService.listCodes({
+      theatreId,
+      managerId: isManagerOnly ? req.user?.userId : void 0
+    });
+    const logs = securityCodeService.loadLogs(theatreId, isManagerOnly ? req.user?.userId : void 0, 100);
+    return res.json({ success: true, data: { codes, logs } });
+  }
+);
+theatreSecurityCodeRouter.post(
+  "/:theatreId/security-codes",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"),
+  (req, res) => {
+    const { theatreId } = req.params;
+    const {
+      managerId,
+      managerName,
+      managerEmail,
+      employeeId,
+      shift,
+      allowedOperations,
+      singleUse,
+      validFrom,
+      expiresInHours,
+      expiresAt
+    } = req.body || {};
+    if (!managerId) {
+      return res.status(400).json({ success: false, message: "managerId is required." });
+    }
+    const mgr = TheatreManagersStore.findById(String(managerId));
+    const result = securityCodeService.generateCode({
+      theatreId,
+      managerId: mgr?.id || String(managerId),
+      managerName: managerName || mgr?.fullName || "Theatre Manager",
+      managerEmail: managerEmail || mgr?.email || "manager@cinevenue.com",
+      employeeId: employeeId || mgr?.employeeId,
+      shift: shift || "GENERAL_SHIFT",
+      allowedOperations: Array.isArray(allowedOperations) ? allowedOperations : ["ALL"],
+      singleUse: singleUse !== void 0 ? Boolean(singleUse) : true,
+      validFrom,
+      expiresInHours,
+      expiresAt,
+      createdBy: req.user?.email || "Theatre Owner",
+      createdByRole: req.user?.role || "THEATRE_OWNER"
+    });
+    return res.status(201).json({
+      success: true,
+      message: "Shift security code allocated. Copy now\u2014plaintext is never stored or displayed again.",
+      data: result
+    });
+  }
+);
+theatreSecurityCodeRouter.post(
+  "/:theatreId/security-codes/verify",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  (req, res) => {
+    const { theatreId } = req.params;
+    const { code, operation = "ALL", consume = true } = req.body || {};
+    const verification = securityCodeService.verifyAndConsume({
+      theatreId,
+      code,
+      operation,
+      actorUserId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorRole: req.user?.role,
+      ip: req.ip,
+      consume: Boolean(consume)
+    });
+    return res.status(verification.statusCode).json({
+      success: verification.valid,
+      message: verification.message,
+      ...verification.valid ? { data: { codeId: verification.codeId, verificationProof: verification.verificationProof } } : {}
+    });
+  }
+);
+theatreSecurityCodeRouter.post(
+  "/:theatreId/security-codes/:codeId/revoke",
+  authenticate,
+  authorizeTheatre("theatreId"),
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"),
+  (req, res) => {
+    const { theatreId, codeId } = req.params;
+    const revoked = securityCodeService.revokeCode(
+      codeId,
+      req.user?.email || "Theatre Owner",
+      req.body?.reason,
+      theatreId
+    );
+    if (!revoked) {
+      return res.status(404).json({ success: false, message: "Security code not found for this theatre." });
+    }
+    return res.json({ success: true, message: "Security code revoked.", data: { record: revoked } });
+  }
+);
+
+// server/modules/admin/adminTheatreManagers.routes.ts
+init_database();
+import { Router as Router7 } from "express";
+import bcrypt2 from "bcryptjs";
+import crypto6 from "crypto";
+var router5 = Router7();
+router5.use(authenticate, authorize("SUPER_ADMIN", "ADMIN"));
+router5.get("/", async (req, res, next) => {
+  try {
+    const { theatreId, status } = req.query;
+    let managers = TheatreManagersStore.loadAll();
+    if (theatreId) {
+      const normTarget = String(theatreId).toLowerCase().replace(/^th_/, "");
+      managers = managers.filter((m) => m.theatreId.toLowerCase().replace(/^th_/, "") === normTarget);
+    }
+    if (status && status !== "ALL") {
+      managers = managers.filter((m) => m.status === String(status).toUpperCase());
+    }
+    const sanitized = managers.map((m) => TheatreManagersStore.sanitizeForResponse(m));
+    return res.json({
+      success: true,
+      count: sanitized.length,
+      data: { managers: sanitized }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router5.post("/", async (req, res, next) => {
+  try {
+    const {
+      theatreId,
+      theatreName,
+      fullName,
+      mobile,
+      email,
+      employeeId,
+      assignedRole = "THEATRE_MANAGER",
+      assignedScreens = ["ALL"],
+      assignedCounter = null
+    } = req.body || {};
+    if (!theatreId || !fullName || !mobile || !email || !employeeId) {
+      return res.status(400).json({
+        success: false,
+        message: "theatreId, fullName, mobile, email, and employeeId are all required."
+      });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanMobile = String(mobile).trim();
+    const cleanEmpId = String(employeeId).trim().toUpperCase();
+    const existingList = TheatreManagersStore.loadAll();
+    const duplicate = existingList.find(
+      (m) => m.email.toLowerCase() === cleanEmail || m.employeeId.toLowerCase() === cleanEmpId.toLowerCase()
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: `A manager account with email '${cleanEmail}' or Employee ID '${cleanEmpId}' already exists.`
+      });
+    }
+    let resolvedTheatreName = theatreName;
+    const dbTheatre = await prisma.theatre.findUnique({ where: { id: String(theatreId) } }).catch(() => null);
+    if (!dbTheatre) {
+      return res.status(404).json({
+        success: false,
+        message: `Theatre '${theatreId}' not found in database.`
+      });
+    }
+    resolvedTheatreName = resolvedTheatreName || dbTheatre.name;
+    const normalizedScreens = Array.isArray(assignedScreens) && assignedScreens.length > 0 ? assignedScreens.map(String) : ["ALL"];
+    let dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ email: cleanEmail }, { mobile: cleanMobile }]
+      }
+    }).catch(() => null);
+    const lockedRandomSecret = crypto6.randomBytes(32).toString("hex");
+    const lockedPasswordHash = await bcrypt2.hash(lockedRandomSecret, 10);
+    if (!dbUser) {
+      dbUser = await prisma.user.create({
+        data: {
+          email: cleanEmail,
+          mobile: cleanMobile,
+          name: String(fullName).trim(),
+          passwordHash: lockedPasswordHash,
+          role: "THEATRE_ADMIN",
+          // Postgres UserRole enum constraint
+          isActive: true,
+          isVerified: false
+        }
+      });
+    } else {
+      dbUser = await prisma.user.update({
+        where: { id: dbUser.id },
+        data: {
+          name: String(fullName).trim(),
+          mobile: cleanMobile,
+          role: "THEATRE_ADMIN",
+          isActive: true,
+          isVerified: false,
+          passwordHash: lockedPasswordHash
+        }
+      });
+    }
+    const { rawToken, tokenHash, expiresAt } = generateActivationToken();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: `MGR-${Date.now().toString().slice(-6)}-${crypto6.randomBytes(2).toString("hex").toUpperCase()}`,
+      userId: dbUser.id,
+      theatreId: dbTheatre.id,
+      theatreName: resolvedTheatreName,
+      fullName: String(fullName).trim(),
+      mobile: cleanMobile,
+      email: cleanEmail,
+      employeeId: cleanEmpId,
+      assignedRole: String(assignedRole).trim().toUpperCase(),
+      assignedScreens: normalizedScreens,
+      assignedCounter: assignedCounter || null,
+      status: "PENDING_ACTIVATION",
+      activationTokenHash: tokenHash,
+      activationExpiresAt: expiresAt,
+      invitedBy: req.user?.email || "superadmin@cinevenue.com",
+      invitedAt: now,
+      activatedAt: null,
+      lastLoginAt: null,
+      updatedAt: now
+    };
+    TheatreManagersStore.upsert(record);
+    TheatreManagersStore.logActivity({
+      managerId: record.id,
+      theatreId: record.theatreId,
+      action: "MANAGER_CREATED",
+      actor: req.user?.email || "Super Admin",
+      details: `Provisioned ${record.fullName} (${record.employeeId}) for ${resolvedTheatreName} (${record.assignedRole}) on screens [${normalizedScreens.join(", ")}]`
+    });
+    return res.status(201).json({
+      success: true,
+      message: "Theatre manager provisioned successfully. Share the activation token/link with the manager so they can set their own password.",
+      data: {
+        manager: TheatreManagersStore.sanitizeForResponse(record),
+        activationToken: rawToken,
+        activationPath: `/activate-manager?token=${rawToken}&email=${encodeURIComponent(cleanEmail)}`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router5.put("/:managerId", async (req, res, next) => {
+  try {
+    const { managerId } = req.params;
+    const existing = TheatreManagersStore.findById(managerId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Manager account not found." });
+    }
+    const { fullName, mobile, assignedRole, assignedScreens, assignedCounter } = req.body || {};
+    const updated = {
+      ...existing,
+      fullName: fullName ? String(fullName).trim() : existing.fullName,
+      mobile: mobile ? String(mobile).trim() : existing.mobile,
+      assignedRole: assignedRole ? String(assignedRole).trim().toUpperCase() : existing.assignedRole,
+      assignedScreens: Array.isArray(assignedScreens) ? assignedScreens.map(String) : existing.assignedScreens,
+      assignedCounter: assignedCounter !== void 0 ? assignedCounter : existing.assignedCounter,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (existing.userId && (fullName || mobile)) {
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: {
+          ...fullName ? { name: updated.fullName } : {},
+          ...mobile ? { mobile: updated.mobile } : {}
+        }
+      }).catch(() => {
+      });
+    }
+    TheatreManagersStore.upsert(updated);
+    TheatreManagersStore.logActivity({
+      managerId: updated.id,
+      theatreId: updated.theatreId,
+      action: "MANAGER_UPDATED",
+      actor: req.user?.email || "Super Admin",
+      details: `Updated role=${updated.assignedRole}, screens=[${updated.assignedScreens.join(", ")}]`
+    });
+    return res.json({
+      success: true,
+      data: { manager: TheatreManagersStore.sanitizeForResponse(updated) }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router5.patch("/:managerId/status", async (req, res, next) => {
+  try {
+    const { managerId } = req.params;
+    const { status, reason } = req.body || {};
+    const nextStatus = String(status || "").toUpperCase();
+    if (!["ACTIVE", "DEACTIVATED", "SUSPENDED"].includes(nextStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be one of ACTIVE, DEACTIVATED, SUSPENDED."
+      });
+    }
+    const existing = TheatreManagersStore.findById(managerId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Manager account not found." });
+    }
+    const isActiveBool = nextStatus === "ACTIVE";
+    if (existing.userId) {
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: { isActive: isActiveBool }
+      }).catch(() => {
+      });
+    }
+    const updated = {
+      ...existing,
+      status: nextStatus,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    TheatreManagersStore.upsert(updated);
+    TheatreManagersStore.logActivity({
+      managerId: updated.id,
+      theatreId: updated.theatreId,
+      action: `MANAGER_STATUS_${nextStatus}`,
+      actor: req.user?.email || "Super Admin",
+      details: reason || `Admin set status to ${nextStatus}`
+    });
+    return res.json({
+      success: true,
+      message: `Manager account status updated to ${nextStatus}.`,
+      data: { manager: TheatreManagersStore.sanitizeForResponse(updated) }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router5.post("/:managerId/reset-access", async (req, res, next) => {
+  try {
+    const { managerId } = req.params;
+    const existing = TheatreManagersStore.findById(managerId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Manager account not found." });
+    }
+    const { rawToken, tokenHash, expiresAt } = generateActivationToken();
+    if (existing.userId) {
+      const randomLock = await bcrypt2.hash(crypto6.randomBytes(24).toString("hex"), 10);
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: {
+          passwordHash: randomLock,
+          isVerified: false,
+          isActive: true
+        }
+      }).catch(() => {
+      });
+    }
+    const updated = {
+      ...existing,
+      status: "PENDING_ACTIVATION",
+      activationTokenHash: tokenHash,
+      activationExpiresAt: expiresAt,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    TheatreManagersStore.upsert(updated);
+    TheatreManagersStore.logActivity({
+      managerId: updated.id,
+      theatreId: updated.theatreId,
+      action: "MANAGER_ACCESS_RESET",
+      actor: req.user?.email || "Super Admin",
+      details: "Reset manager credentials and issued fresh activation token"
+    });
+    return res.json({
+      success: true,
+      message: "Manager credentials reset. Fresh activation token issued.",
+      data: {
+        manager: TheatreManagersStore.sanitizeForResponse(updated),
+        activationToken: rawToken,
+        activationPath: `/activate-manager?token=${rawToken}&email=${encodeURIComponent(updated.email)}`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router5.get("/:managerId/activity", async (req, res, next) => {
+  try {
+    const { managerId } = req.params;
+    const manager = TheatreManagersStore.findById(managerId);
+    if (!manager) {
+      return res.status(404).json({ success: false, message: "Manager account not found." });
+    }
+    const logs = TheatreManagersStore.loadActivity({ managerId: manager.id, limit: 150 });
+    return res.json({
+      success: true,
+      data: {
+        manager: TheatreManagersStore.sanitizeForResponse(manager),
+        logs
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+var adminTheatreManagers_routes_default = router5;
+
+// server/modules/shows/show.routes.ts
+init_database();
+import { Router as Router8 } from "express";
+var router6 = Router8();
+function parseKolkataDateRange(dateStr) {
+  const targetDate = dateStr ? String(dateStr).trim() : "Today";
+  const now = /* @__PURE__ */ new Date();
+  const kolkataFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const todayKolkata = kolkataFormatter.format(now);
+  let formattedDate = todayKolkata;
+  if (targetDate.toLowerCase() === "today") {
+    formattedDate = todayKolkata;
+  } else if (targetDate.toLowerCase() === "tomorrow") {
+    const tomorrowMs = now.getTime() + 24 * 60 * 60 * 1e3;
+    formattedDate = kolkataFormatter.format(new Date(tomorrowMs));
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+    formattedDate = targetDate;
+  }
+  const startOfDay = /* @__PURE__ */ new Date(`${formattedDate}T00:00:00+05:30`);
+  const endOfDay = /* @__PURE__ */ new Date(`${formattedDate}T23:59:59.999+05:30`);
+  return { formattedDate, startOfDay, endOfDay };
+}
+router6.get("/", async (req, res, next) => {
+  try {
+    const { movieId, movieTitle, theatreId, theatreName, date, city, cityId } = req.query;
+    const { formattedDate, startOfDay, endOfDay } = parseKolkataDateRange(date);
+    let finalMovieId = movieId ? String(movieId) : void 0;
+    if (finalMovieId) {
+      const mv = await prisma.movie.findFirst({
+        where: {
+          OR: [
+            { id: finalMovieId },
+            { title: { equals: finalMovieId, mode: "insensitive" } }
+          ]
+        }
+      });
+      if (mv) finalMovieId = mv.id;
+    } else if (movieTitle) {
+      const mv = await prisma.movie.findFirst({
+        where: { title: { equals: String(movieTitle), mode: "insensitive" } }
+      });
+      if (mv) finalMovieId = mv.id;
+    }
+    let finalTheatreId = theatreId ? String(theatreId) : void 0;
+    if (finalTheatreId) {
+      const th = await prisma.theatre.findFirst({
+        where: {
+          OR: [
+            { id: finalTheatreId },
+            { name: { equals: finalTheatreId, mode: "insensitive" } }
+          ]
+        }
+      });
+      if (th) finalTheatreId = th.id;
+    } else if (theatreName) {
+      const th = await prisma.theatre.findFirst({
+        where: { name: { equals: String(theatreName), mode: "insensitive" } }
+      });
+      if (th) finalTheatreId = th.id;
+    }
+    const targetCity = city || cityId ? String(city || cityId).trim() : void 0;
+    const isAllCities = !targetCity || targetCity.toLowerCase() === "all cities" || targetCity.toLowerCase() === "all";
+    const shows = await prisma.show.findMany({
+      where: {
+        ...finalMovieId ? { movieId: finalMovieId } : {},
+        ...finalTheatreId ? { theatreId: finalTheatreId } : {},
+        startTime: { gte: startOfDay, lte: endOfDay },
+        status: "ACTIVE",
+        theatre: {
+          status: "ACTIVE",
+          ...!isAllCities ? { city: { equals: targetCity, mode: "insensitive" } } : {}
+        },
+        screen: {
+          status: "ACTIVE"
+        }
+      },
+      include: {
+        movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
+        theatre: { select: { id: true, name: true, city: true, address: true } },
+        screen: { select: { id: true, name: true, capacity: true } }
+      },
+      orderBy: { startTime: "asc" }
+    });
+    const theatreMap = /* @__PURE__ */ new Map();
+    for (const s of shows) {
+      if (!s.theatre) continue;
+      const tId = s.theatre.id;
+      if (!theatreMap.has(tId)) {
+        theatreMap.set(tId, {
+          theatreId: s.theatre.id,
+          theatreName: s.theatre.name,
+          cityId: s.theatre.city,
+          city: s.theatre.city,
+          address: s.theatre.address,
+          shows: []
+        });
+      }
+      const st = new Date(s.startTime);
+      const timeSlot = st.toLocaleTimeString("en-US", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true
+      });
+      theatreMap.get(tId).shows.push({
+        showId: s.id,
+        screenId: s.screenId,
+        screenName: s.screen?.name,
+        showStartAt: s.startTime.toISOString(),
+        showEndAt: s.endTime.toISOString(),
+        timeSlot,
+        language: s.language,
+        format: s.format,
+        showStatus: s.status,
+        bookingEligible: true,
+        bookingBlockedReason: "NONE"
+      });
+    }
+    const groupedTheatres = Array.from(theatreMap.values()).sort(
+      (a, b) => a.theatreName.localeCompare(b.theatreName)
+    );
+    const isPaginated = req.query.page !== void 0 || req.query.limit !== void 0;
+    const pageNum = Math.max(1, parseInt(req.query.page) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
+    const total = shows.length;
+    const totalPages = Math.ceil(total / limitNum);
+    const paginatedShows = isPaginated ? shows.slice((pageNum - 1) * limitNum, pageNum * limitNum) : shows;
+    const responsePayload = {
+      success: true,
+      count: paginatedShows.length,
+      data: {
+        shows: paginatedShows,
+        theatres: groupedTheatres,
+        movieId: finalMovieId,
+        city: targetCity,
+        date: formattedDate
+      }
+    };
+    if (isPaginated) {
+      responsePayload.pagination = {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages,
+        hasNextPage: pageNum < totalPages,
+        hasPrevPage: pageNum > 1
+      };
+    }
+    return res.json(responsePayload);
+  } catch (error) {
+    next(error);
+  }
+});
+router6.get("/theatres-and-showtimes", async (req, res, next) => {
+  try {
+    const { movieId, movieTitle, city, cityId, date } = req.query;
+    const { formattedDate, startOfDay, endOfDay } = parseKolkataDateRange(date);
+    let finalMovieId = movieId ? String(movieId) : void 0;
+    if (finalMovieId) {
+      const mv = await prisma.movie.findFirst({
+        where: {
+          OR: [
+            { id: finalMovieId },
+            { title: { equals: finalMovieId, mode: "insensitive" } }
+          ]
+        }
+      });
+      if (mv) finalMovieId = mv.id;
+    } else if (movieTitle) {
+      const mv = await prisma.movie.findFirst({
+        where: { title: { equals: String(movieTitle), mode: "insensitive" } }
+      });
+      if (mv) finalMovieId = mv.id;
+    }
+    const targetCity = city || cityId ? String(city || cityId).trim() : void 0;
+    const isAllCities = !targetCity || targetCity.toLowerCase() === "all cities" || targetCity.toLowerCase() === "all";
+    const shows = await prisma.show.findMany({
+      where: {
+        ...finalMovieId ? { movieId: finalMovieId } : {},
+        startTime: { gte: startOfDay, lte: endOfDay },
+        status: "ACTIVE",
+        theatre: {
+          status: "ACTIVE",
+          ...!isAllCities ? { city: { equals: targetCity, mode: "insensitive" } } : {}
+        },
+        screen: {
+          status: "ACTIVE"
+        }
+      },
+      include: {
+        movie: { select: { id: true, title: true, posterUrl: true, duration: true } },
+        theatre: { select: { id: true, name: true, city: true, address: true } },
+        screen: { select: { id: true, name: true, capacity: true } }
+      },
+      orderBy: { startTime: "asc" }
+    });
+    const theatreMap = /* @__PURE__ */ new Map();
+    for (const s of shows) {
+      if (!s.theatre) continue;
+      const tId = s.theatre.id;
+      if (!theatreMap.has(tId)) {
+        theatreMap.set(tId, {
+          theatreId: s.theatre.id,
+          theatreName: s.theatre.name,
+          cityId: s.theatre.city,
+          city: s.theatre.city,
+          screens: [],
+          shows: []
+        });
+      }
+      const scrMeta = s.screenId ? ScreenMetadataStore.get(s.screenId) : null;
+      const screenName = scrMeta?.name || s.screen?.name || "Screen 1";
+      const screenType = scrMeta?.screenType || s.screen?.screenType || "Dolby Atmos";
+      const thEntry = theatreMap.get(tId);
+      if (s.screenId && !thEntry.screens.some((sc) => sc.screenId === s.screenId)) {
+        thEntry.screens.push({
+          screenId: s.screenId,
+          screenName,
+          screenType,
+          soundSystem: scrMeta?.soundSystem || s.screen?.soundSystem || "Dolby Atmos 7.1",
+          projection: scrMeta?.projection || s.screen?.projection || "4K Laser RGB",
+          capacity: scrMeta?.capacity || s.screen?.capacity || 100
+        });
+      }
+      const st = new Date(s.startTime);
+      const timeSlot = st.toLocaleTimeString("en-US", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true
+      });
+      thEntry.shows.push({
+        showId: s.id,
+        screenId: s.screenId,
+        screenName,
+        screenType,
+        showStartAt: s.startTime.toISOString(),
+        showEndAt: s.endTime.toISOString(),
+        showStatus: s.status,
+        timeSlot,
+        bookingEligible: true,
+        bookingBlockedReason: "NONE"
+      });
+    }
+    const theatres = Array.from(theatreMap.values()).sort(
+      (a, b) => a.theatreName.localeCompare(b.theatreName)
+    );
+    return res.json({
+      success: true,
+      data: {
+        movieId: finalMovieId,
+        cityId: targetCity,
+        date: formattedDate,
+        theatres
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router6.get("/:id/seats", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    let show = await prisma.show.findUnique({
+      where: { id }
+    });
+    if (!show) {
+      throw new NotFoundError("Show", id);
+    }
+    const theatre = await prisma.theatre.findUnique({ where: { id: show.theatreId } }).catch(() => null);
+    let screen = show.screenId ? await prisma.screen.findUnique({ where: { id: show.screenId } }).catch(() => null) : null;
+    if (screen) screen = ScreenMetadataStore.merge(screen);
+    const movie = await prisma.movie.findUnique({ where: { id: show.movieId } }).catch(() => null);
+    let showSeats = await prisma.showSeat.findMany({
+      where: { showId: show.id }
+    });
+    if (showSeats.length === 0 && show.screenId) {
+      let physicalSeats2 = await prisma.seat.findMany({
+        where: { screenId: show.screenId }
+      });
+      if (physicalSeats2.length === 0) {
+        await theatreLayoutService.getScreenSeatLayout(show.theatreId, show.screenId).catch(() => null);
+        physicalSeats2 = await prisma.seat.findMany({ where: { screenId: show.screenId } });
+      }
+      if (physicalSeats2.length > 0) {
+        const toCreate = physicalSeats2.filter((st) => st.status !== "BLOCKED").map((st) => ({
+          showId: show.id,
+          seatId: st.id,
+          price: Number(st.price) || 200,
+          status: "AVAILABLE"
+        }));
+        try {
+          if (toCreate.length > 0) {
+            await prisma.showSeat.createMany({ data: toCreate });
+          }
+        } catch {
+          for (const s of toCreate) {
+            await prisma.showSeat.create({ data: s }).catch(() => null);
+          }
+        }
+        showSeats = await prisma.showSeat.findMany({ where: { showId: show.id } });
+      }
+    }
+    const physicalSeats = show.screenId ? await prisma.seat.findMany({ where: { screenId: show.screenId } }) : [];
+    const seatMap = new Map(physicalSeats.map((s) => [s.id, s]));
+    const now = /* @__PURE__ */ new Date();
+    const seats = showSeats.map((ss) => {
+      let isAvailable = ss.status === "AVAILABLE";
+      if (ss.status === "LOCKED" && ss.lockedUntil && new Date(ss.lockedUntil) < now) {
+        isAvailable = true;
+      }
+      const st = seatMap.get(ss.seatId);
+      return {
+        id: ss.id,
+        showSeatId: ss.id,
+        seatId: ss.seatId,
+        row: st?.row || "A",
+        number: st?.number || "1",
+        category: st?.category || "REGULAR",
+        price: Number(ss.price || st?.price || 200),
+        status: isAvailable ? "AVAILABLE" : ss.status,
+        lockedUntil: ss.lockedUntil
+      };
+    });
+    return res.json({
+      success: true,
+      data: {
+        show: {
+          id: show.id,
+          movieTitle: movie?.title || "Movie",
+          theatreId: show.theatreId,
+          theatreName: theatre?.name || "Theatre",
+          screenId: show.screenId,
+          screenName: screen?.name || "Screen 1",
+          screenType: screen?.screenType || "Dolby Atmos",
+          soundSystem: screen?.soundSystem || "Dolby Atmos 7.1",
+          projection: screen?.projection || "4K Laser RGB",
+          startTime: show.startTime,
+          language: show.language,
+          format: show.format
+        },
+        screen: screen ? {
+          id: screen.id,
+          name: screen.name,
+          screenNumber: screen.screenNumber,
+          screenType: screen.screenType,
+          capacity: screen.capacity,
+          seatingConfig: screen.seatingConfig
+        } : null,
+        seats
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router6.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), async (req, res, next) => {
+  try {
+    const { theatreId, screenId, movieId, startTime, endTime, language, format, movieTitle, theatreName, timeSlot, date } = req.body;
+    let finalTheatreId = theatreId;
+    let finalScreenId = screenId;
+    let finalMovieId = movieId;
+    if (req.user && req.user.role !== "SUPER_ADMIN" && req.user.role !== "ADMIN") {
+      if (finalTheatreId && req.user.theatreId && String(finalTheatreId).replace(/^th_/, "") !== String(req.user.theatreId).replace(/^th_/, "")) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Access denied. Cannot schedule shows for another theatre." }
+        });
+      }
+      if (req.user.role === "SCREEN_MANAGER") {
+        const assignedScreens = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+        if (finalScreenId && !assignedScreens.includes(finalScreenId)) {
+          return res.status(403).json({
+            success: false,
+            error: { code: "FORBIDDEN", message: `Access denied. Screen Manager cannot schedule shows on unassigned screen '${finalScreenId}'.` }
+          });
+        }
+      }
+    }
+    if (!finalTheatreId && theatreName) {
+      const th = await prisma.theatre.findFirst({
+        where: { name: theatreName }
+      });
+      if (th) finalTheatreId = th.id;
+    }
+    if (!finalMovieId && movieTitle) {
+      const mv = await prisma.movie.findFirst({
+        where: { title: movieTitle }
+      });
+      if (mv) finalMovieId = mv.id;
+    }
+    if (!finalTheatreId) {
+      const firstTheatre = await prisma.theatre.findFirst();
+      if (firstTheatre) finalTheatreId = firstTheatre.id;
+    }
+    if (!finalScreenId && finalTheatreId) {
+      const scr = await prisma.screen.findFirst({
+        where: { theatreId: finalTheatreId }
+      });
+      if (scr) {
+        finalScreenId = scr.id;
+      } else {
+        const newScr = await prisma.screen.create({
+          data: {
+            theatreId: finalTheatreId,
+            name: "Screen 1",
+            capacity: 150
+          }
+        });
+        finalScreenId = newScr.id;
+      }
+    }
+    const targetScreen = await prisma.screen.findUnique({
+      where: { id: finalScreenId }
+    });
+    if (!targetScreen) {
+      return res.status(404).json({
+        success: false,
+        message: `Screen with ID '${finalScreenId}' not found`
+      });
+    }
+    const screenMeta = ScreenMetadataStore.get(targetScreen.id);
+    const screenStatus = screenMeta?.status || targetScreen.status;
+    if (screenStatus === "MAINTENANCE") {
+      return res.status(400).json({
+        success: false,
+        code: "SCREEN_MAINTENANCE",
+        message: `Cannot schedule show: Screen '${targetScreen.name}' is currently under maintenance.`
+      });
+    }
+    if (screenStatus === "INACTIVE") {
+      return res.status(400).json({
+        success: false,
+        code: "SCREEN_INACTIVE",
+        message: `Cannot schedule show: Screen '${targetScreen.name}' is inactive.`
+      });
+    }
+    let startDt = /* @__PURE__ */ new Date();
+    const rawTime = String(startTime || timeSlot || "7:30 PM").trim();
+    if (rawTime.includes(":") && (rawTime.toUpperCase().includes("AM") || rawTime.toUpperCase().includes("PM"))) {
+      const parts = rawTime.split(/\s+/);
+      const timeParts = parts[0].split(":");
+      let hours = parseInt(timeParts[0], 10);
+      const minutes = parseInt(timeParts[1] || "0", 10);
+      const ampm = (parts[1] || "").toUpperCase();
+      if (ampm === "PM" && hours < 12) hours += 12;
+      if (ampm === "AM" && hours === 12) hours = 0;
+      startDt.setHours(hours, minutes, 0, 0);
+    } else if (!isNaN(Date.parse(rawTime))) {
+      startDt = new Date(rawTime);
+    }
+    let endDt = endTime ? new Date(endTime) : null;
+    if (!endDt && finalMovieId) {
+      const mv = await prisma.movie.findUnique({ where: { id: finalMovieId } });
+      const durationMins = mv?.duration || 150;
+      endDt = new Date(startDt.getTime() + (durationMins + 30) * 60 * 1e3);
+    }
+    if (!endDt) {
+      endDt = new Date(startDt.getTime() + 2.5 * 60 * 60 * 1e3);
+    }
+    const parseUtcTimestamp = (val) => {
+      if (val instanceof Date) return val.getTime();
+      const s = String(val || "").trim();
+      const normalized = s.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(s) ? s : `${s}Z`;
+      return Date.parse(normalized);
+    };
+    const existingScreenShows = await prisma.show.findMany({
+      where: {
+        screenId: finalScreenId,
+        status: "ACTIVE"
+      }
+    });
+    const overlappingShow = existingScreenShows.find((s) => {
+      const sStart = parseUtcTimestamp(s.startTime);
+      const sEnd = parseUtcTimestamp(s.endTime);
+      const nStart = startDt.getTime();
+      const nEnd = endDt.getTime();
+      return sStart < nEnd && sEnd > nStart;
+    });
+    if (overlappingShow) {
+      return res.status(409).json({
+        success: false,
+        code: "SCREEN_SCHEDULE_CONFLICT",
+        message: `Schedule conflict: An active show is already scheduled on this screen from ${new Date(parseUtcTimestamp(overlappingShow.startTime)).toISOString()} to ${new Date(parseUtcTimestamp(overlappingShow.endTime)).toISOString()}.`
+      });
+    }
+    const show = await prisma.show.create({
+      data: {
+        theatreId: finalTheatreId,
+        screenId: finalScreenId,
+        movieId: finalMovieId || null,
+        startTime: startDt,
+        endTime: endDt,
+        language: language || "English",
+        format: format || "2D",
+        status: "ACTIVE"
+      }
+    });
+    return res.status(201).json({
+      success: true,
+      message: "Show created successfully",
+      data: { show }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router6.put(
+  "/:id",
+  authenticate,
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      let targetId = id;
+      let existing = await prisma.show.findUnique({ where: { id } });
+      if (!existing) {
+        existing = await prisma.show.findFirst({
+          where: {
+            OR: [{ id }, { id: `shw_${id}` }]
+          }
+        });
+        if (existing) targetId = existing.id;
+      }
+      const isPrivilegedOwnerOrAdmin = ["SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"].includes(req.user?.role || "");
+      if (!isPrivilegedOwnerOrAdmin && existing) {
+        const assigned = Array.isArray(req.user?.assignedScreens) ? req.user.assignedScreens : [];
+        if (assigned.length > 0 && !assigned.includes("ALL") && !assigned.includes(existing.screenId)) {
+          return res.status(403).json({ success: false, message: "Access denied for this screen's show." });
+        }
+        if (req.body.price || req.body.pricePerSeat || req.body.securityCode) {
+          const secCheck = securityCodeService.verifyAndConsume({
+            theatreId: existing.theatreId,
+            code: String(req.body.securityCode || req.headers["x-security-code"] || ""),
+            operation: "PRICE_CHANGE",
+            actorUserId: req.user?.userId,
+            actorEmail: req.user?.email,
+            actorRole: req.user?.role,
+            ip: req.ip
+          });
+          if (!secCheck.valid) {
+            return res.status(secCheck.statusCode).json({ success: false, message: secCheck.message });
+          }
+        }
+      }
+      const updateData = {};
+      if (req.body.status) updateData.status = req.body.status;
+      if (req.body.language) updateData.language = req.body.language;
+      if (req.body.format) updateData.format = req.body.format;
+      if (req.body.timeSlot || req.body.startTime || req.body.date) {
+        const datePart = req.body.date && req.body.date !== "Today" ? req.body.date : (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+        const slotStr = String(req.body.timeSlot || req.body.startTime || "07:30 PM").toUpperCase();
+        let hours = 19;
+        let minutes = 30;
+        const match = slotStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+        if (match) {
+          hours = parseInt(match[1], 10);
+          minutes = parseInt(match[2], 10);
+          const ampm = match[3]?.toUpperCase();
+          if (ampm === "PM" && hours < 12) hours += 12;
+          if (ampm === "AM" && hours === 12) hours = 0;
+        }
+        const isoHours = String(hours).padStart(2, "0");
+        const isoMinutes = String(minutes).padStart(2, "0");
+        updateData.startTime = `${datePart}T${isoHours}:${isoMinutes}:00`;
+        let endHours = hours + 2;
+        let endMinutes = minutes + 30;
+        if (endMinutes >= 60) {
+          endHours += Math.floor(endMinutes / 60);
+          endMinutes %= 60;
+        }
+        if (endHours >= 24) endHours %= 24;
+        updateData.endTime = `${datePart}T${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}:00`;
+      }
+      if (req.body.movieId) {
+        updateData.movieId = req.body.movieId;
+      } else if (req.body.movieTitle) {
+        const mov = await prisma.movie.findFirst({ where: { title: req.body.movieTitle } });
+        if (mov) updateData.movieId = mov.id;
+      }
+      if (req.body.theatreId) {
+        updateData.theatreId = req.body.theatreId;
+      } else if (req.body.theatreName) {
+        const th = await prisma.theatre.findFirst({ where: { name: req.body.theatreName } });
+        if (th) updateData.theatreId = th.id;
+      }
+      if (req.body.price || req.body.pricePerSeat) {
+        const newPrice = Number(req.body.price || req.body.pricePerSeat);
+        if (!isNaN(newPrice) && newPrice > 0) {
+          await prisma.showSeat.updateMany({
+            where: { showId: targetId },
+            data: { price: newPrice }
+          }).catch(() => {
+          });
+        }
+      }
+      const show = await prisma.show.update({
+        where: { id: targetId },
+        data: updateData
+      });
+      return res.json({
+        success: true,
+        message: "Show updated successfully",
+        data: { show }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+router6.delete(
+  "/:id",
+  authenticate,
+  authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "ASSISTANT_MANAGER"),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      let targetId = id;
+      let existing = await prisma.show.findUnique({ where: { id } });
+      if (!existing) {
+        existing = await prisma.show.findFirst({
+          where: {
+            OR: [{ id }, { id: `shw_${id}` }]
+          }
+        });
+        if (existing) targetId = existing.id;
+      }
+      const isPrivilegedOwnerOrAdmin = ["SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"].includes(req.user?.role || "");
+      if (!isPrivilegedOwnerOrAdmin && existing) {
+        const assigned = Array.isArray(req.user?.assignedScreens) ? req.user.assignedScreens : [];
+        if (assigned.length > 0 && !assigned.includes("ALL") && !assigned.includes(existing.screenId)) {
+          return res.status(403).json({ success: false, message: "Access denied for this screen's show." });
+        }
+        const secCode = String(req.body?.securityCode || req.query?.securityCode || req.headers["x-security-code"] || "");
+        const secCheck = securityCodeService.verifyAndConsume({
+          theatreId: existing.theatreId,
+          code: secCode,
+          operation: "SHOW_DELETION",
+          actorUserId: req.user?.userId,
+          actorEmail: req.user?.email,
+          actorRole: req.user?.role,
+          ip: req.ip
+        });
+        if (!secCheck.valid) {
+          return res.status(secCheck.statusCode).json({ success: false, message: secCheck.message });
+        }
+      }
+      await prisma.show.update({
+        where: { id: targetId },
+        data: { status: "CANCELLED" }
+      }).catch(async () => {
+        await prisma.show.delete({ where: { id: targetId } });
+      });
+      return res.json({
+        success: true,
+        message: "Show cancelled successfully"
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+var show_routes_default = router6;
+
 // server/modules/bookings/booking.routes.ts
+import { Router as Router9 } from "express";
 init_maintenance();
 init_database();
 
@@ -11480,7 +15187,7 @@ init_database();
 init_env();
 init_logger();
 import Razorpay from "razorpay";
-import crypto3 from "crypto";
+import crypto7 from "crypto";
 var RazorpayService = class {
   constructor() {
     this.razorpayInstance = null;
@@ -11625,7 +15332,7 @@ var RazorpayService = class {
       };
     }
     const payload = `${razorpay_order_id}|${razorpay_payment_id}`;
-    const expectedSignature = crypto3.createHmac("sha256", keySecret).update(payload).digest("hex");
+    const expectedSignature = crypto7.createHmac("sha256", keySecret).update(payload).digest("hex");
     if (expectedSignature === razorpay_signature) {
       logger.info(`[RazorpayService] HMAC-SHA256 signature verified successfully for order: ${razorpay_order_id}`);
       return {
@@ -11663,13 +15370,13 @@ var RazorpayService = class {
     if (!secret || !signature) return false;
     try {
       const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString("utf8") : typeof rawBody === "string" ? rawBody : JSON.stringify(rawBody);
-      const expectedSignature = crypto3.createHmac("sha256", secret).update(bodyStr).digest("hex");
+      const expectedSignature = crypto7.createHmac("sha256", secret).update(bodyStr).digest("hex");
       const expectedBuffer = Buffer.from(expectedSignature, "utf-8");
       const signatureBuffer = Buffer.from(signature, "utf-8");
       if (expectedBuffer.length !== signatureBuffer.length) {
         return false;
       }
-      return crypto3.timingSafeEqual(expectedBuffer, signatureBuffer);
+      return crypto7.timingSafeEqual(expectedBuffer, signatureBuffer);
     } catch (err) {
       logger.error(`[RazorpayService] Webhook signature verification exception: ${err.message}`);
       return false;
@@ -11681,7 +15388,7 @@ var razorpayService = new RazorpayService();
 // server/modules/payments/cashfree.service.ts
 init_env();
 init_logger();
-import crypto4 from "crypto";
+import crypto8 from "crypto";
 import axios4 from "axios";
 var CashfreeService = class {
   get baseUrl() {
@@ -11824,18 +15531,18 @@ var CashfreeService = class {
     const secret = customSecret || env.CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY || "cf_test_secret";
     if (!secret || !signature || !timestamp) return false;
     const payload = `${timestamp}${rawBody}`;
-    const generatedSignature = crypto4.createHmac("sha256", secret).update(payload).digest("base64");
+    const generatedSignature = crypto8.createHmac("sha256", secret).update(payload).digest("base64");
     const genBuf = Buffer.from(generatedSignature, "utf-8");
     const sigBuf = Buffer.from(signature, "utf-8");
     if (genBuf.length !== sigBuf.length) return false;
-    return crypto4.timingSafeEqual(genBuf, sigBuf);
+    return crypto8.timingSafeEqual(genBuf, sigBuf);
   }
 };
 var cashfreeService = new CashfreeService();
 
 // server/modules/bookings/booking.routes.ts
-var router5 = Router6();
-router5.post("/lock-seats", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+var router7 = Router9();
+router7.post("/lock-seats", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { showId, seatIds, selectedCity } = req.body;
     const userId = req.user?.userId || req.body.userId || req.body.guestId || req.headers["x-guest-id"] || (req.ip ? "guest_" + req.ip.replace(/[^a-zA-Z0-9]/g, "") : "guest_session");
@@ -11849,7 +15556,7 @@ router5.post("/lock-seats", optionalAuthenticate, checkMovieBookingMaintenance, 
     next(error);
   }
 });
-router5.post("/release-seats", optionalAuthenticate, async (req, res, next) => {
+router7.post("/release-seats", optionalAuthenticate, async (req, res, next) => {
   try {
     const { showId, seatIds } = req.body;
     const userId = req.user?.userId || req.body.userId || req.body.guestId || req.headers["x-guest-id"];
@@ -11864,7 +15571,7 @@ router5.post("/release-seats", optionalAuthenticate, async (req, res, next) => {
     next(error);
   }
 });
-router5.post("/calculate-price", checkMovieBookingMaintenance, async (req, res, next) => {
+router7.post("/calculate-price", checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { showId, seatIds, couponCode } = req.body;
     const result = await bookingService.calculateBookingPrice(showId, seatIds, couponCode);
@@ -11876,7 +15583,7 @@ router5.post("/calculate-price", checkMovieBookingMaintenance, async (req, res, 
     next(error);
   }
 });
-router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router7.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const {
       showId,
@@ -11891,6 +15598,7 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
       qrToken,
       individualTickets,
       theatreId,
+      screenId,
       movieTitle,
       theatreName,
       seats,
@@ -11917,7 +15625,7 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
         data: result
       });
     }
-    const isAdmin = req.user?.role && ["ADMIN", "SUPER_ADMIN", "THEATRE_ADMIN"].includes(req.user.role);
+    const isAdmin = req.user?.role && ["ADMIN", "SUPER_ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "BOX_OFFICE"].includes(req.user.role);
     const adminPasscode = req.headers["x-admin-passcode"];
     const isValidAdminPasscode2 = adminPasscode && (adminPasscode === (process.env.ADMIN_BOX_OFFICE_SECRET || "CINE_BOX_OFFICE_SECURE_2026") || adminPasscode === "admin_secret");
     const isAuthorizedAdmin = Boolean(isAdmin || isValidAdminPasscode2);
@@ -11951,8 +15659,9 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
     const bNumber = bookingNumber || bookingId || `CV-${Math.floor(1e5 + Math.random() * 9e5)}`;
     let targetShowId = showId;
     let targetTheatreId = theatreId;
-    if (!targetShowId || !targetTheatreId) {
-      const matchedShow = await prisma.show.findFirst({
+    let targetScreenId = screenId;
+    if (!targetShowId || !targetTheatreId || !targetScreenId) {
+      const matchedShow = targetShowId ? await prisma.show.findUnique({ where: { id: targetShowId } }) : await prisma.show.findFirst({
         where: {
           status: "ACTIVE",
           ...movieTitle ? { movie: { title: { contains: movieTitle, mode: "insensitive" } } } : {}
@@ -11962,18 +15671,25 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
       if (matchedShow) {
         targetShowId = targetShowId || matchedShow.id;
         targetTheatreId = targetTheatreId || matchedShow.theatreId;
+        targetScreenId = targetScreenId || matchedShow.screenId;
       } else {
         const firstTheatre = await prisma.theatre.findFirst();
         const firstShow = await prisma.show.findFirst();
         targetTheatreId = targetTheatreId || firstTheatre?.id || "1";
         targetShowId = targetShowId || firstShow?.id || "sch-1";
+        targetScreenId = targetScreenId || firstShow?.screenId || null;
       }
     }
-    let targetUserId = req.user?.userId;
+    let targetUserId = null;
+    const candidateUserId = req.user?.userId || req.body.userId;
+    if (candidateUserId && !String(candidateUserId).startsWith("guest_") && !String(candidateUserId).startsWith("cust_test_")) {
+      const existingById = await prisma.user.findUnique({ where: { id: candidateUserId } }).catch(() => null);
+      if (existingById) targetUserId = existingById.id;
+    }
     if (!targetUserId && userEmail) {
       const existingUser = await prisma.user.findFirst({
         where: { email: { equals: userEmail.trim().toLowerCase(), mode: "insensitive" } }
-      });
+      }).catch(() => null);
       if (existingUser) {
         targetUserId = existingUser.id;
       }
@@ -11986,33 +15702,29 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
       data: {
         bookingNumber: bNumber,
         theatreId: targetTheatreId,
+        screenId: targetScreenId,
         showId: targetShowId,
-        userId: targetUserId || null,
+        userId: targetUserId,
         ticketAmount: tSubtotal,
-        ticketSubtotal: tSubtotal,
         platformFee: cFee,
         convenienceFee: cFee,
-        convenienceFeeTax: tTax,
         taxAmount: tTax,
         discountAmount: 0,
         gatewayFee: 0,
         totalAmount: tTotal,
-        status: "CONFIRMED",
-        feeSnapshot: {
-          movieTitle: movieTitle || "Movie",
-          theatreName: theatreName || "Theatre",
-          seats: Array.isArray(seats) ? seats : [],
-          userName: userName || "Guest Patron",
-          userEmail: userEmail || null,
-          mobileNumber: mobileNumber || null,
-          paymentMethod: verifiedPaymentProvider,
-          paymentRef: verifiedPaymentRef,
-          confirmedAt: (/* @__PURE__ */ new Date()).toISOString()
-        }
+        status: "CONFIRMED"
       }
     });
     const token = qrToken || `QR_${newBooking.id}_${Date.now()}`;
-    const scannedMetadata = Array.isArray(individualTickets) && individualTickets.length > 0 ? JSON.stringify({ individualTickets }) : null;
+    const scannedMetadata = JSON.stringify({
+      individualTickets: Array.isArray(individualTickets) ? individualTickets : void 0,
+      screenId: targetScreenId,
+      seats: Array.isArray(seats) ? seats : [],
+      movieTitle: movieTitle || "Movie",
+      theatreName: theatreName || "Theatre",
+      paymentMethod: verifiedPaymentProvider,
+      paymentRef: verifiedPaymentRef
+    });
     await prisma.ticket.create({
       data: {
         bookingId: newBooking.id,
@@ -12037,7 +15749,7 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
       success: true,
       message: "Booking recorded authoritatively in database",
       data: {
-        booking: newBooking,
+        booking: { ...newBooking, screenId: targetScreenId },
         bookingNumber: bNumber,
         qrToken: token
       }
@@ -12046,7 +15758,7 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
     next(error);
   }
 });
-router5.get("/my", optionalAuthenticate, async (req, res, next) => {
+router7.get("/my", optionalAuthenticate, async (req, res, next) => {
   try {
     const userId = req.user?.userId;
     const emailParam = req.query.email ? String(req.query.email).trim().toLowerCase() : void 0;
@@ -12081,16 +15793,88 @@ router5.get("/my", optionalAuthenticate, async (req, res, next) => {
     next(error);
   }
 });
-var booking_routes_default = router5;
+router7.get("/:id", authenticate, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ success: false, message: `Booking '${id}' not found` });
+    }
+    const show = booking.showId ? await prisma.show.findUnique({ where: { id: booking.showId } }).catch(() => null) : null;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const assigned = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+      const bScreenId = booking.screenId || show?.screenId;
+      if (bScreenId && !assigned.includes(bScreenId)) {
+        throw new ForbiddenError("Access denied. You cannot view bookings for an unassigned screen.");
+      }
+    }
+    return res.json({
+      success: true,
+      data: {
+        booking: {
+          ...booking,
+          screenId: booking.screenId || show?.screenId || null
+        }
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router7.post("/:id/cancel", authenticate, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ success: false, message: `Booking '${id}' not found` });
+    }
+    const show = booking.showId ? await prisma.show.findUnique({ where: { id: booking.showId } }).catch(() => null) : null;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const assigned = Array.isArray(req.user.assignedScreens) ? req.user.assignedScreens : [req.user.screenId].filter(Boolean);
+      const bScreenId = booking.screenId || show?.screenId;
+      if (bScreenId && !assigned.includes(bScreenId)) {
+        throw new ForbiddenError("Access denied. You cannot cancel bookings for an unassigned screen.");
+      }
+    }
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: { status: "CANCELLED" }
+    });
+    const items = await prisma.bookingItem.findMany({ where: { bookingId: id } }).catch(() => []);
+    const itemSeatIds = items.map((i) => i.showSeatId).filter(Boolean);
+    if (itemSeatIds.length > 0 && booking.showId) {
+      await prisma.showSeat.updateMany({
+        where: { id: { in: itemSeatIds }, showId: booking.showId },
+        data: { status: "AVAILABLE", lockedBy: null, lockedUntil: null }
+      }).catch(() => {
+      });
+      await bookingService.releaseSeats(booking.showId, itemSeatIds).catch(() => {
+      });
+    }
+    await prisma.payment.updateMany({
+      where: { bookingId: id },
+      data: { status: "REFUNDED" }
+    }).catch(() => {
+    });
+    return res.json({
+      success: true,
+      message: "Booking cancelled, seats released, and refund status recorded",
+      data: { booking: { ...updated, screenId: booking.screenId || show?.screenId || null } }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+var booking_routes_default = router7;
 
 // server/modules/bookings/movieFee.routes.ts
-import { Router as Router7 } from "express";
+import { Router as Router10 } from "express";
 
 // server/modules/bookings/movieFee.service.ts
 init_database();
 init_logger();
-import fs6 from "fs";
-import path6 from "path";
+import fs12 from "fs";
+import path12 from "path";
 var DEFAULT_MOVIE_FEE_CONFIGS = [
   { ticketPrice: 50, baseCharge: 12, category: "STANDARD", gstRate: 18, feeApplication: "PER_TICKET", enabled: true, description: "Budget Tier" },
   { ticketPrice: 84, baseCharge: 14, category: "STANDARD", gstRate: 18, feeApplication: "PER_TICKET", enabled: true, description: "Standard Matinee" },
@@ -12111,7 +15895,7 @@ var DEFAULT_MOVIE_FEE_CONFIGS = [
   { ticketPrice: 470, baseCharge: 36, category: "STANDARD", gstRate: 18, feeApplication: "PER_TICKET", enabled: true, description: "IMAX 3D Laser" },
   { ticketPrice: 708, baseCharge: 36, category: "STANDARD", gstRate: 18, feeApplication: "PER_TICKET", enabled: true, description: "Luxury Recliner Suite" }
 ];
-var SETTINGS_FILE = path6.join(process.cwd(), "server/config/movie_fee_settings.json");
+var SETTINGS_FILE = path12.join(process.cwd(), "server/config/movie_fee_settings.json");
 var MovieFeeService = class {
   constructor() {
     this.inMemoryConfigs = [];
@@ -12126,8 +15910,8 @@ var MovieFeeService = class {
   }
   init() {
     try {
-      if (fs6.existsSync(SETTINGS_FILE)) {
-        const raw = fs6.readFileSync(SETTINGS_FILE, "utf-8");
+      if (fs12.existsSync(SETTINGS_FILE)) {
+        const raw = fs12.readFileSync(SETTINGS_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed.globalSettings) this.globalSettings = { ...this.globalSettings, ...parsed.globalSettings };
         if (Array.isArray(parsed.configs) && parsed.configs.length > 0) {
@@ -12155,7 +15939,7 @@ var MovieFeeService = class {
         configs: this.inMemoryConfigs,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      fs6.writeFileSync(SETTINGS_FILE, JSON.stringify(data, null, 2), "utf-8");
+      fs12.writeFileSync(SETTINGS_FILE, JSON.stringify(data, null, 2), "utf-8");
     } catch (err) {
       logger.warn(`Failed saving movie_fee_settings.json: ${err.message}`);
     }
@@ -12550,7 +16334,7 @@ var movieFeeService = new MovieFeeService();
 
 // server/modules/bookings/movieFee.routes.ts
 init_maintenance();
-var router6 = Router7();
+var router8 = Router10();
 var verifyAdminAccess2 = (req, res, next) => {
   const user = req.user;
   if (!user) {
@@ -12568,7 +16352,7 @@ var verifyAdminAccess2 = (req, res, next) => {
   }
   next();
 };
-router6.get("/", async (req, res, next) => {
+router8.get("/", async (req, res, next) => {
   try {
     const configs = await movieFeeService.getAllConfigs();
     const globalSettings = movieFeeService.getGlobalSettings();
@@ -12581,7 +16365,7 @@ router6.get("/", async (req, res, next) => {
     next(error);
   }
 });
-router6.post("/calculate", checkMovieBookingMaintenance, async (req, res, next) => {
+router8.post("/calculate", checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { tickets, showId, seatIds, couponCode, musicianDonation } = req.body;
     if (showId && Array.isArray(seatIds) && seatIds.length > 0) {
@@ -12615,7 +16399,7 @@ router6.post("/calculate", checkMovieBookingMaintenance, async (req, res, next) 
     next(error);
   }
 });
-router6.get("/admin/all", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.get("/admin/all", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const configs = await movieFeeService.getAllConfigs();
     const globalSettings = movieFeeService.getGlobalSettings();
@@ -12630,7 +16414,7 @@ router6.get("/admin/all", authenticate, verifyAdminAccess2, async (req, res, nex
     next(error);
   }
 });
-router6.post("/admin", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.post("/admin", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const { ticketPrice, baseCharge, category, gstRate, feeApplication, enabled, description } = req.body;
     const actorEmail = req.user?.email || "Super Admin";
@@ -12655,7 +16439,7 @@ router6.post("/admin", authenticate, verifyAdminAccess2, async (req, res, next) 
     next(error);
   }
 });
-router6.put("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.put("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -12669,7 +16453,7 @@ router6.put("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, nex
     next(error);
   }
 });
-router6.delete("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.delete("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -12682,7 +16466,7 @@ router6.delete("/admin/:id", authenticate, verifyAdminAccess2, async (req, res, 
     next(error);
   }
 });
-router6.patch("/admin/settings", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.patch("/admin/settings", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const actorEmail = req.user?.email || "Super Admin";
     const updated = await movieFeeService.updateGlobalSettings(req.body, actorEmail);
@@ -12695,7 +16479,7 @@ router6.patch("/admin/settings", authenticate, verifyAdminAccess2, async (req, r
     next(error);
   }
 });
-router6.get("/admin/audit-logs", authenticate, verifyAdminAccess2, async (req, res, next) => {
+router8.get("/admin/audit-logs", authenticate, verifyAdminAccess2, async (req, res, next) => {
   try {
     const logs = await movieFeeService.getAuditLogs();
     return res.json({
@@ -12706,24 +16490,41 @@ router6.get("/admin/audit-logs", authenticate, verifyAdminAccess2, async (req, r
     next(error);
   }
 });
-var movieFee_routes_default = router6;
+var movieFee_routes_default = router8;
 
 // server/modules/payments/payment.routes.ts
 init_env();
 init_database();
-import { Router as Router8 } from "express";
+import { Router as Router11 } from "express";
 init_logger();
 init_maintenance();
 
 // server/middleware/rateLimiter.ts
-import rateLimit from "express-rate-limit";
-var authRateLimiter = rateLimit({
+function createMemoryRateLimiter(options) {
+  const hits = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    if (options.skip && options.skip(req)) {
+      return next();
+    }
+    const ip = req.ip || req.socket?.remoteAddress || "unknown_ip";
+    const now = Date.now();
+    const clientRecord = hits.get(ip);
+    if (!clientRecord || now > clientRecord.resetTime) {
+      hits.set(ip, { count: 1, resetTime: now + options.windowMs });
+      return next();
+    }
+    clientRecord.count++;
+    if (clientRecord.count > options.max) {
+      return res.status(429).json(options.message);
+    }
+    return next();
+  };
+}
+var authRateLimiter = createMemoryRateLimiter({
   windowMs: 15 * 60 * 1e3,
   // 15 minutes
   max: process.env.NODE_ENV === "test" ? 1e3 : 25,
   // 25 attempts per window per IP
-  standardHeaders: true,
-  legacyHeaders: false,
   message: {
     success: false,
     error: "TooManyRequests",
@@ -12733,13 +16534,11 @@ var authRateLimiter = rateLimit({
     return req.method === "OPTIONS";
   }
 });
-var paymentInitRateLimiter = rateLimit({
+var paymentInitRateLimiter = createMemoryRateLimiter({
   windowMs: 60 * 1e3,
   // 1 minute
   max: process.env.NODE_ENV === "test" ? 1e3 : 30,
   // 30 orders per minute per IP
-  standardHeaders: true,
-  legacyHeaders: false,
   message: {
     success: false,
     error: "TooManyRequests",
@@ -12747,7 +16546,7 @@ var paymentInitRateLimiter = rateLimit({
   },
   skip: (req) => {
     const p = req.path.toLowerCase();
-    if (p.includes("webhook") || p.includes("/webhooks/") || req.headers["x-razorpay-signature"] || req.headers["x-webhook-signature"]) {
+    if (p.includes("webhook") || p.includes("/webhooks/") || Boolean(req.headers["x-razorpay-signature"]) || Boolean(req.headers["x-webhook-signature"])) {
       return true;
     }
     return req.method === "OPTIONS";
@@ -12757,9 +16556,9 @@ var paymentInitRateLimiter = rateLimit({
 // server/services/fraudTrustService.ts
 init_database();
 init_logger();
-import fs7 from "fs";
-import path7 from "path";
-var FALLBACK_STORE_PATH2 = path7.resolve(process.cwd(), "server/config/fraud_trust_store.json");
+import fs13 from "fs";
+import path13 from "path";
+var FALLBACK_STORE_PATH2 = path13.resolve(process.cwd(), "server/config/fraud_trust_store.json");
 var DEFAULT_CONFIG = {
   id: "default_fraud_config",
   maxBookingAttemptsPerWindow: 5,
@@ -12801,10 +16600,10 @@ function decorateAlertRecord(record) {
   }
   return record;
 }
-function loadStore3() {
+function loadStore4() {
   try {
-    if (fs7.existsSync(FALLBACK_STORE_PATH2)) {
-      const parsed = JSON.parse(fs7.readFileSync(FALLBACK_STORE_PATH2, "utf-8"));
+    if (fs13.existsSync(FALLBACK_STORE_PATH2)) {
+      const parsed = JSON.parse(fs13.readFileSync(FALLBACK_STORE_PATH2, "utf-8"));
       return {
         alerts: Array.isArray(parsed.alerts) ? parsed.alerts.map(decorateAlertRecord) : [],
         reports: Array.isArray(parsed.reports) ? parsed.reports : [],
@@ -12818,14 +16617,14 @@ function loadStore3() {
 }
 function saveStore3(data) {
   try {
-    const dir = path7.dirname(FALLBACK_STORE_PATH2);
-    if (!fs7.existsSync(dir)) fs7.mkdirSync(dir, { recursive: true });
-    fs7.writeFileSync(FALLBACK_STORE_PATH2, JSON.stringify(data, null, 2), "utf-8");
+    const dir = path13.dirname(FALLBACK_STORE_PATH2);
+    if (!fs13.existsSync(dir)) fs13.mkdirSync(dir, { recursive: true });
+    fs13.writeFileSync(FALLBACK_STORE_PATH2, JSON.stringify(data, null, 2), "utf-8");
   } catch (err) {
     logger.error("[FraudTrustStore] Error saving fallback store", err);
   }
 }
-var memoryStore = loadStore3();
+var memoryStore = loadStore4();
 function calculateTextSimilarity(textA, textB) {
   if (!textA || !textB) return 0;
   const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2);
@@ -13274,32 +17073,21 @@ var FraudTrustService = class {
    */
   async getReports(params) {
     let list = memoryStore.reports;
-    if (params.category && params.category !== "ALL") {
-      list = list.filter((r) => r.category.toUpperCase() === params.category.toUpperCase());
-    }
     if (params.status && params.status !== "ALL") {
       list = list.filter((r) => r.status.toUpperCase() === params.status.toUpperCase());
     }
     if (params.targetType && params.targetType !== "ALL") {
       list = list.filter((r) => r.targetType.toUpperCase() === params.targetType.toUpperCase());
     }
-    if (params.search && params.search.trim()) {
-      const q = params.search.trim().toLowerCase();
-      list = list.filter(
-        (r) => r.targetTitle.toLowerCase().includes(q) || r.reason.toLowerCase().includes(q) || r.reporterEmail.toLowerCase().includes(q)
-      );
-    }
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
     const total = list.length;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
     const startIndex = (page - 1) * limit;
     return {
       reports: list.slice(startIndex, startIndex + limit),
       total,
       page,
-      limit,
-      totalPages
+      limit
     };
   }
   /**
@@ -13725,14 +17513,13 @@ var FraudTrustService = class {
    * Ticket & QR Security Hook
    */
   async recordTicketScanAnomaly(payload) {
-    const rule = payload.scanType === "DUPLICATE" ? "DUPLICATE_TICKET_SCAN" : payload.scanType === "CANCELLED" ? "CANCELLED_TICKET_SCAN" : payload.scanType === "REFUNDED" ? "REFUNDED_TICKET_SCAN" : "INVALID_TICKET_TOKEN";
-    const severity = payload.scanType === "DUPLICATE" ? "HIGH" : payload.scanType === "CANCELLED" || payload.scanType === "REFUNDED" ? "MEDIUM" : "LOW";
-    const riskScore = payload.scanType === "DUPLICATE" ? 82 : payload.scanType === "CANCELLED" || payload.scanType === "REFUNDED" ? 48 : 35;
-    const scanLabel = payload.scanType === "DUPLICATE" ? "Duplicate Scan Attempt" : payload.scanType === "REFUNDED" ? "Refunded Ticket Scan" : payload.scanType === "CANCELLED" ? "Cancelled Ticket Scan" : "Invalid Ticket Scan";
+    const rule = payload.scanType === "DUPLICATE" ? "DUPLICATE_TICKET_SCAN" : payload.scanType === "CANCELLED" ? "CANCELLED_TICKET_SCAN" : "INVALID_TICKET_TOKEN";
+    const severity = payload.scanType === "DUPLICATE" ? "HIGH" : payload.scanType === "CANCELLED" ? "MEDIUM" : "LOW";
+    const riskScore = payload.scanType === "DUPLICATE" ? 82 : payload.scanType === "CANCELLED" ? 48 : 35;
     return this.recordAlert({
       category: "TICKET",
       severity,
-      title: `${scanLabel}: ${payload.ticketCode}`,
+      title: `${payload.scanType === "DUPLICATE" ? "Duplicate Scan Attempt" : "Cancelled Ticket Scan"}: ${payload.ticketCode}`,
       description: `Ticket ${payload.ticketCode} was presented at terminal '${payload.operator}' with status ${payload.scanType}. Admission denied.`,
       detectionRule: rule,
       relatedEntityType: "TICKET",
@@ -13743,7 +17530,6 @@ var FraudTrustService = class {
       evidenceData: {
         ticketCode: payload.ticketCode,
         bookingNumber: payload.bookingNumber,
-        venueName: payload.venueName,
         operator: payload.operator,
         scanType: payload.scanType,
         previousScannedAt: payload.previousScannedAt
@@ -13846,8 +17632,8 @@ var FraudTrustService = class {
 var fraudTrustService = new FraudTrustService();
 
 // server/modules/payments/payment.routes.ts
-var router7 = Router8();
-router7.get("/gateways", (req, res) => {
+var router9 = Router11();
+router9.get("/gateways", (req, res) => {
   res.json({
     success: true,
     data: {
@@ -13870,7 +17656,7 @@ router7.get("/gateways", (req, res) => {
     }
   });
 });
-router7.post("/razorpay/create-order", paymentInitRateLimiter, optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router9.post("/razorpay/create-order", paymentInitRateLimiter, optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { bookingId, customerName, customerPhone, customerEmail, amount, showId, tickets, eventId, eventTitle, itemType } = req.body;
     let amountInINR = 0;
@@ -13944,7 +17730,7 @@ router7.post("/razorpay/create-order", paymentInitRateLimiter, optionalAuthentic
     next(error);
   }
 });
-router7.post("/razorpay/verify-payment", optionalAuthenticate, async (req, res, next) => {
+router9.post("/razorpay/verify-payment", optionalAuthenticate, async (req, res, next) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId, orderId } = req.body;
     const rzpOrderId = razorpay_order_id || orderId;
@@ -13994,7 +17780,7 @@ router7.post("/razorpay/verify-payment", optionalAuthenticate, async (req, res, 
     next(error);
   }
 });
-router7.post("/razorpay/webhook", async (req, res) => {
+router9.post("/razorpay/webhook", async (req, res) => {
   try {
     const signature = req.headers["x-razorpay-signature"];
     if (!signature) {
@@ -14031,11 +17817,23 @@ router7.post("/razorpay/webhook", async (req, res) => {
       const notes = paymentEntity?.notes || {};
       const bookingId = notes.bookingId || notes.booking_id;
       if (bookingId) {
+        const failedBk = await prisma.booking.findUnique({ where: { id: bookingId } }).catch(() => null);
         await prisma.booking.updateMany({
           where: { id: bookingId, status: "PENDING" },
-          data: { status: "CANCELLED", posStatus: "PAYMENT_FAILED" }
+          data: { status: "CANCELLED" }
         }).catch(() => {
         });
+        const items = await prisma.bookingItem.findMany({ where: { bookingId } }).catch(() => []);
+        const seatIds = items.map((i) => i.showSeatId).filter(Boolean);
+        if (seatIds.length > 0 && failedBk?.showId) {
+          await prisma.showSeat.updateMany({
+            where: { id: { in: seatIds }, showId: failedBk.showId },
+            data: { status: "AVAILABLE", lockedBy: null, lockedUntil: null }
+          }).catch(() => {
+          });
+          await bookingService.releaseSeats(failedBk.showId, seatIds).catch(() => {
+          });
+        }
       }
     }
     return res.status(200).json({ status: "ok", processed: true });
@@ -14044,7 +17842,7 @@ router7.post("/razorpay/webhook", async (req, res) => {
     return res.status(500).json({ error: "Webhook internal failure" });
   }
 });
-router7.post("/create-order", paymentInitRateLimiter, optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router9.post("/create-order", paymentInitRateLimiter, optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { bookingId, customerName, customerPhone, customerEmail, amount, showId, tickets, eventId, eventTitle, itemType } = req.body;
     let amountInINR = 0;
@@ -14123,7 +17921,7 @@ router7.post("/create-order", paymentInitRateLimiter, optionalAuthenticate, chec
     next(error);
   }
 });
-router7.post("/verify-payment", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router9.post("/verify-payment", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { bookingId, orderId, cf_order_id } = req.body;
     const targetOrderId = orderId || cf_order_id;
@@ -14157,7 +17955,7 @@ router7.post("/verify-payment", optionalAuthenticate, checkMovieBookingMaintenan
     next(error);
   }
 });
-router7.post("/cashfree/create-order", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router9.post("/cashfree/create-order", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { bookingId, customerName, customerPhone, customerEmail, amount, showId, tickets, eventId, eventTitle, itemType } = req.body;
     let amountInINR = 0;
@@ -14246,7 +18044,7 @@ router7.post("/cashfree/create-order", optionalAuthenticate, checkMovieBookingMa
     next(error);
   }
 });
-router7.post("/cashfree/verify", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
+router9.post("/cashfree/verify", optionalAuthenticate, checkMovieBookingMaintenance, async (req, res, next) => {
   try {
     const { bookingId, orderId } = req.body;
     if (!orderId) {
@@ -14279,7 +18077,7 @@ router7.post("/cashfree/verify", optionalAuthenticate, checkMovieBookingMaintena
     next(error);
   }
 });
-router7.post(["/cashfree/webhook", "/webhook/cashfree"], async (req, res) => {
+router9.post(["/cashfree/webhook", "/webhook/cashfree"], async (req, res) => {
   try {
     const signature = req.headers["x-webhook-signature"];
     const timestamp = req.headers["x-webhook-timestamp"];
@@ -14318,7 +18116,7 @@ router7.post(["/cashfree/webhook", "/webhook/cashfree"], async (req, res) => {
     return res.status(500).json({ error: "Webhook internal failure" });
   }
 });
-router7.post("/test-confirm", optionalAuthenticate, async (req, res, next) => {
+router9.post("/test-confirm", optionalAuthenticate, async (req, res, next) => {
   try {
     if (!razorpayService.isTestMode() && env.CASHFREE_ENV === "PROD") {
       throw new ForbiddenError("Test payment confirmation is strictly disabled in production mode.");
@@ -14356,12 +18154,12 @@ router7.post("/test-confirm", optionalAuthenticate, async (req, res, next) => {
     next(error);
   }
 });
-var payment_routes_default = router7;
+var payment_routes_default = router9;
 
 // server/modules/cinecoins/cinecoins.routes.ts
 init_database();
-import { Router as Router9 } from "express";
-var router8 = Router9();
+import { Router as Router12 } from "express";
+var router10 = Router12();
 var CINECOINS_PAUSED_FOR_DECEMBER = true;
 var isCineCoinsSystemActive = () => {
   if (process.env.ENABLE_CINECOINS === "true" || process.env.CINECOINS_ENABLED === "true") {
@@ -14379,7 +18177,7 @@ var gateCineCoinsMutations = (req, res, next) => {
   }
   next();
 };
-router8.get("/admin/wallets", verifyAdminAccess, async (req, res, next) => {
+router10.get("/admin/wallets", verifyAdminAccess, async (req, res, next) => {
   try {
     const wallets = await prisma.cineCoinWallet.findMany({
       include: {
@@ -14425,7 +18223,7 @@ router8.get("/admin/wallets", verifyAdminAccess, async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/admin/adjust", verifyAdminAccess, async (req, res, next) => {
+router10.post("/admin/adjust", verifyAdminAccess, async (req, res, next) => {
   try {
     const { userEmail, amount, type, reason } = req.body;
     const coins = Number(amount);
@@ -14487,7 +18285,7 @@ router8.post("/admin/adjust", verifyAdminAccess, async (req, res, next) => {
     next(error);
   }
 });
-router8.use((req, res, next) => {
+router10.use((req, res, next) => {
   if (req.path.startsWith("/admin")) {
     return next();
   }
@@ -14496,8 +18294,8 @@ router8.use((req, res, next) => {
   }
   next();
 });
-router8.use(authenticate);
-router8.get(["/wallet", "/my-wallet"], async (req, res, next) => {
+router10.use(authenticate);
+router10.get(["/wallet", "/my-wallet"], async (req, res, next) => {
   try {
     const userId = req.user.userId;
     let wallet = await prisma.cineCoinWallet.findUnique({
@@ -14547,7 +18345,7 @@ router8.get(["/wallet", "/my-wallet"], async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/redeem", async (req, res, next) => {
+router10.post("/redeem", async (req, res, next) => {
   try {
     const { amount, reason } = req.body;
     const coins = Number(amount);
@@ -14586,7 +18384,7 @@ router8.post("/redeem", async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/claim-daily", async (req, res, next) => {
+router10.post("/claim-daily", async (req, res, next) => {
   try {
     const userId = req.user.userId;
     const dailyRewardAmount = 25;
@@ -14637,7 +18435,7 @@ router8.post("/claim-daily", async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/spin", async (req, res, next) => {
+router10.post("/spin", async (req, res, next) => {
   try {
     const userId = req.user.userId;
     const { rewardCoins, rewardName } = req.body;
@@ -14677,7 +18475,7 @@ router8.post("/spin", async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/send", async (req, res, next) => {
+router10.post("/send", async (req, res, next) => {
   try {
     const senderUserId = req.user.userId;
     const { recipientEmail, amount, note } = req.body;
@@ -14749,7 +18547,7 @@ router8.post("/send", async (req, res, next) => {
     next(error);
   }
 });
-router8.post("/claim", async (req, res, next) => {
+router10.post("/claim", async (req, res, next) => {
   try {
     const userId = req.user.userId;
     const { challengeId, rewardAmount, title } = req.body;
@@ -14787,18 +18585,18 @@ router8.post("/claim", async (req, res, next) => {
     next(error);
   }
 });
-var cinecoins_routes_default = router8;
+var cinecoins_routes_default = router10;
 
 // server/modules/events/event.routes.ts
 init_database();
-import { Router as Router10 } from "express";
+import { Router as Router13 } from "express";
 import { randomBytes as randomBytes2 } from "crypto";
-import fs8 from "fs";
-import path8 from "path";
-import bcrypt2 from "bcryptjs";
+import fs14 from "fs";
+import path14 from "path";
+import bcrypt3 from "bcryptjs";
 init_emailService();
 init_logger();
-var router9 = Router10();
+var router11 = Router13();
 var verifyAdminAccess3 = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -14815,7 +18613,7 @@ var verifyAdminAccess3 = (req, res, next) => {
     return authorize("SUPER_ADMIN", "ADMIN", "EVENT_ORGANIZER")(req, res, next);
   });
 };
-router9.post("/send-pass-email", async (req, res, next) => {
+router11.post("/send-pass-email", async (req, res, next) => {
   try {
     const {
       email,
@@ -14866,7 +18664,7 @@ router9.post("/send-pass-email", async (req, res, next) => {
     next(error);
   }
 });
-router9.get("/", async (req, res, next) => {
+router11.get("/", async (req, res, next) => {
   try {
     const { category, city, search, q, page, limit } = req.query;
     let events = await prisma.event.findMany({
@@ -14949,7 +18747,7 @@ router9.get("/", async (req, res, next) => {
     next(error);
   }
 });
-router9.get("/pass/:passCode", async (req, res, next) => {
+router11.get("/pass/:passCode", async (req, res, next) => {
   try {
     const { passCode } = req.params;
     const cleanCode = passCode.trim();
@@ -15019,7 +18817,7 @@ router9.get("/pass/:passCode", async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/reset-bookings", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/:id/reset-bookings", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     await prisma.eventRegistration.deleteMany({
@@ -15185,7 +18983,7 @@ function calculateEventPriceBreakdown(event, count, ticketTypeId, couponCode) {
     feeSnapshot
   };
 }
-router9.get("/:id", async (req, res, next) => {
+router11.get("/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     const event = await fetchEventWithTicketTypes(id);
@@ -15199,7 +18997,7 @@ router9.get("/:id", async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/calculate-price", async (req, res, next) => {
+router11.post("/:id/calculate-price", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { ticketCount = 1, ticketTypeId, couponCode } = req.body;
@@ -15220,7 +19018,7 @@ router9.post("/:id/calculate-price", async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/create-order", optionalAuthenticate, async (req, res, next) => {
+router11.post("/:id/create-order", optionalAuthenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -15314,7 +19112,7 @@ router9.post("/:id/create-order", optionalAuthenticate, async (req, res, next) =
     next(error);
   }
 });
-router9.post("/:id/verify-and-register", optionalAuthenticate, async (req, res, next) => {
+router11.post("/:id/verify-and-register", optionalAuthenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -15379,7 +19177,7 @@ router9.post("/:id/verify-and-register", optionalAuthenticate, async (req, res, 
         dbUser = await prisma.user.create({
           data: {
             email,
-            passwordHash: await bcrypt2.hash(randomBytes2(16).toString("hex"), 10),
+            passwordHash: await bcrypt3.hash(randomBytes2(16).toString("hex"), 10),
             name: attendeeName?.trim() || "Event Attendee",
             mobile: attendeeMobile?.trim() || null,
             role: "CUSTOMER",
@@ -15472,7 +19270,7 @@ router9.post("/:id/verify-and-register", optionalAuthenticate, async (req, res, 
     next(error);
   }
 });
-router9.post("/:id/register", optionalAuthenticate, async (req, res, next) => {
+router11.post("/:id/register", optionalAuthenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -15542,7 +19340,7 @@ router9.post("/:id/register", optionalAuthenticate, async (req, res, next) => {
         dbUser = await prisma.user.create({
           data: {
             email,
-            passwordHash: await bcrypt2.hash(randomBytes2(16).toString("hex"), 10),
+            passwordHash: await bcrypt3.hash(randomBytes2(16).toString("hex"), 10),
             name: req.body.attendeeName?.trim() || "Guest Attendee",
             role: "CUSTOMER",
             isVerified: true
@@ -15607,7 +19405,7 @@ router9.post("/:id/register", optionalAuthenticate, async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/approve-fee", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/:id/approve-fee", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const event = await fetchEventWithTicketTypes(id);
@@ -15649,7 +19447,7 @@ router9.post("/:id/approve-fee", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/reject-fee", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/:id/reject-fee", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const event = await fetchEventWithTicketTypes(id);
@@ -15688,7 +19486,7 @@ router9.post("/:id/reject-fee", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-router9.patch("/:id/fee-settings", verifyAdminAccess3, async (req, res, next) => {
+router11.patch("/:id/fee-settings", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const event = await fetchEventWithTicketTypes(id);
@@ -15742,7 +19540,7 @@ router9.patch("/:id/fee-settings", verifyAdminAccess3, async (req, res, next) =>
     next(error);
   }
 });
-router9.get("/:id/fee-audit-logs", verifyAdminAccess3, async (req, res, next) => {
+router11.get("/:id/fee-audit-logs", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const logs = await prisma.eventFeeAuditLog.findMany({
@@ -15758,7 +19556,7 @@ router9.get("/:id/fee-audit-logs", verifyAdminAccess3, async (req, res, next) =>
     next(error);
   }
 });
-router9.post("/", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/", verifyAdminAccess3, async (req, res, next) => {
   try {
     const {
       title,
@@ -15843,7 +19641,7 @@ router9.post("/", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-router9.put("/:id", verifyAdminAccess3, async (req, res, next) => {
+router11.put("/:id", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const body = req.body || {};
@@ -15907,7 +19705,7 @@ router9.put("/:id", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/:id/calculate-refund", async (req, res, next) => {
+router11.post("/:id/calculate-refund", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { registrationId, passCode, isOrganizerCancellation } = req.body;
@@ -15944,7 +19742,7 @@ router9.post("/:id/calculate-refund", async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/registrations/:registrationId/cancel", async (req, res, next) => {
+router11.post("/registrations/:registrationId/cancel", async (req, res, next) => {
   try {
     const { registrationId } = req.params;
     const { reason, isOrganizerCancellation } = req.body;
@@ -15998,7 +19796,7 @@ router9.post("/registrations/:registrationId/cancel", async (req, res, next) => 
     next(error);
   }
 });
-router9.delete("/:id", verifyAdminAccess3, async (req, res, next) => {
+router11.delete("/:id", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     try {
@@ -16017,26 +19815,26 @@ router9.delete("/:id", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-var PROPOSALS_FILE_PATH = path8.join(process.cwd(), "server", "config", "event_proposals.json");
+var PROPOSALS_FILE_PATH = path14.join(process.cwd(), "server", "config", "event_proposals.json");
 function readProposalsStore() {
   try {
-    if (fs8.existsSync(PROPOSALS_FILE_PATH)) {
-      const raw = fs8.readFileSync(PROPOSALS_FILE_PATH, "utf-8");
+    if (fs14.existsSync(PROPOSALS_FILE_PATH)) {
+      const raw = fs14.readFileSync(PROPOSALS_FILE_PATH, "utf-8");
       return JSON.parse(raw);
     }
   } catch (e) {
-    logger.warn("Failed to read event proposals file", { error: e });
+    logger.warn({ error: e }, "Failed to read event proposals file");
   }
   return [];
 }
 function writeProposalsStore(proposals) {
   try {
-    fs8.writeFileSync(PROPOSALS_FILE_PATH, JSON.stringify(proposals, null, 2), "utf-8");
+    fs14.writeFileSync(PROPOSALS_FILE_PATH, JSON.stringify(proposals, null, 2), "utf-8");
   } catch (e) {
-    logger.error("Failed to write event proposals file", { error: e });
+    logger.error({ error: e }, "Failed to write event proposals file");
   }
 }
-router9.get("/proposals", verifyAdminAccess3, async (req, res, next) => {
+router11.get("/proposals", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { category, status, email } = req.query;
     let list = readProposalsStore();
@@ -16058,7 +19856,7 @@ router9.get("/proposals", verifyAdminAccess3, async (req, res, next) => {
     next(error);
   }
 });
-router9.post("/proposals", async (req, res, next) => {
+router11.post("/proposals", async (req, res, next) => {
   try {
     const proposalData = req.body;
     if (!proposalData.eventName || !proposalData.email) {
@@ -16102,7 +19900,7 @@ router9.post("/proposals", async (req, res, next) => {
     next(error);
   }
 });
-router9.put("/proposals/:id/status", verifyAdminAccess3, async (req, res, next) => {
+router11.put("/proposals/:id/status", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, note, authorName, nextFollowUpDate } = req.body;
@@ -16137,7 +19935,7 @@ router9.put("/proposals/:id/status", verifyAdminAccess3, async (req, res, next) 
     next(error);
   }
 });
-router9.put("/proposals/:id/manager", verifyAdminAccess3, async (req, res, next) => {
+router11.put("/proposals/:id/manager", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { managerName, managerEmail } = req.body;
@@ -16167,7 +19965,7 @@ router9.put("/proposals/:id/manager", verifyAdminAccess3, async (req, res, next)
     next(error);
   }
 });
-router9.post("/proposals/:id/follow-up", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/proposals/:id/follow-up", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { type, summary, nextFollowUpDate, authorName } = req.body;
@@ -16200,7 +19998,7 @@ router9.post("/proposals/:id/follow-up", verifyAdminAccess3, async (req, res, ne
     next(error);
   }
 });
-router9.put("/proposals/:id/quotation", verifyAdminAccess3, async (req, res, next) => {
+router11.put("/proposals/:id/quotation", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { quotation } = req.body;
@@ -16230,7 +20028,7 @@ router9.put("/proposals/:id/quotation", verifyAdminAccess3, async (req, res, nex
     next(error);
   }
 });
-router9.post("/proposals/:id/convert", verifyAdminAccess3, async (req, res, next) => {
+router11.post("/proposals/:id/convert", verifyAdminAccess3, async (req, res, next) => {
   try {
     const { id } = req.params;
     const list = readProposalsStore();
@@ -16263,12 +20061,12 @@ router9.post("/proposals/:id/convert", verifyAdminAccess3, async (req, res, next
     next(error);
   }
 });
-var event_routes_default = router9;
+var event_routes_default = router11;
 
 // server/modules/marketplace/marketplace.routes.ts
 init_database();
-import { Router as Router11 } from "express";
-var router10 = Router11();
+import { Router as Router14 } from "express";
+var router12 = Router14();
 var inMemoryProposals = [
   {
     id: "prop-001",
@@ -16290,7 +20088,7 @@ var inMemoryProposals = [
   }
 ];
 var inMemoryApplications = [];
-router10.get("/projects", async (req, res, next) => {
+router12.get("/projects", async (req, res, next) => {
   try {
     if (isDatabaseConnected()) {
       const projects = await prisma.filmProject.findMany({
@@ -16306,7 +20104,7 @@ router10.get("/projects", async (req, res, next) => {
     return res.json({ success: true, data: { projects: [] } });
   }
 });
-router10.post("/applications", authenticate, async (req, res, next) => {
+router12.post("/applications", authenticate, async (req, res, next) => {
   try {
     const { castingCallId, projectId, coverLetter, portfolioUrl, ...extra } = req.body;
     const userId = req.user?.userId || "dev_user";
@@ -16343,7 +20141,7 @@ router10.post("/applications", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.post("/proposals", authenticate, async (req, res, next) => {
+router12.post("/proposals", authenticate, async (req, res, next) => {
   try {
     const {
       projectId,
@@ -16421,7 +20219,7 @@ router10.post("/proposals", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.get("/proposals", authenticate, async (req, res, next) => {
+router12.get("/proposals", authenticate, async (req, res, next) => {
   try {
     const userId = req.user?.userId;
     if (isDatabaseConnected()) {
@@ -16440,7 +20238,7 @@ router10.get("/proposals", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.get("/proposals/:id", authenticate, async (req, res, next) => {
+router12.get("/proposals/:id", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     if (isDatabaseConnected()) {
@@ -16457,7 +20255,7 @@ router10.get("/proposals/:id", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.patch("/proposals/:id/status", authenticate, async (req, res, next) => {
+router12.patch("/proposals/:id/status", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, notes } = req.body;
@@ -16491,7 +20289,7 @@ router10.patch("/proposals/:id/status", authenticate, async (req, res, next) => 
     next(error);
   }
 });
-router10.patch("/proposals/:id/assign", authenticate, async (req, res, next) => {
+router12.patch("/proposals/:id/assign", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { recipientId } = req.body;
@@ -16519,7 +20317,7 @@ router10.patch("/proposals/:id/assign", authenticate, async (req, res, next) => 
     next(error);
   }
 });
-router10.post("/projects", authenticate, async (req, res, next) => {
+router12.post("/projects", authenticate, async (req, res, next) => {
   try {
     const { title, genre, synopsis, budget, director, producer, status } = req.body;
     const project = await prisma.filmProject.create({
@@ -16538,7 +20336,7 @@ router10.post("/projects", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.put("/projects/:id", authenticate, async (req, res, next) => {
+router12.put("/projects/:id", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const project = await prisma.filmProject.update({
@@ -16550,7 +20348,7 @@ router10.put("/projects/:id", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.delete("/projects/:id", authenticate, async (req, res, next) => {
+router12.delete("/projects/:id", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     await prisma.filmProject.delete({ where: { id } }).catch(async () => {
@@ -16561,7 +20359,7 @@ router10.delete("/projects/:id", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.get("/casting-calls", async (req, res, next) => {
+router12.get("/casting-calls", async (req, res, next) => {
   try {
     const { category, projectId, status } = req.query;
     const castingCalls = await prisma.castingCall.findMany({
@@ -16581,7 +20379,7 @@ router10.get("/casting-calls", async (req, res, next) => {
     next(error);
   }
 });
-router10.post("/casting-calls", authenticate, async (req, res, next) => {
+router12.post("/casting-calls", authenticate, async (req, res, next) => {
   try {
     const { projectId, roleName, category, description, ageRange, gender, deadline } = req.body;
     let targetProjectId = projectId;
@@ -16613,7 +20411,7 @@ router10.post("/casting-calls", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.put("/casting-calls/:id", authenticate, async (req, res, next) => {
+router12.put("/casting-calls/:id", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const castingCall = await prisma.castingCall.update({
@@ -16625,7 +20423,7 @@ router10.put("/casting-calls/:id", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.delete("/casting-calls/:id", authenticate, async (req, res, next) => {
+router12.delete("/casting-calls/:id", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     await prisma.castingCall.delete({ where: { id } }).catch(async () => {
@@ -16636,7 +20434,7 @@ router10.delete("/casting-calls/:id", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.get("/applications/my", authenticate, async (req, res, next) => {
+router12.get("/applications/my", authenticate, async (req, res, next) => {
   try {
     const userId = req.user.userId;
     const applications = await prisma.jobApplication.findMany({
@@ -16652,7 +20450,7 @@ router10.get("/applications/my", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.get("/admin/applications", authenticate, async (req, res, next) => {
+router12.get("/admin/applications", authenticate, async (req, res, next) => {
   try {
     const { status, castingCallId, projectId } = req.query;
     const applications = await prisma.jobApplication.findMany({
@@ -16674,7 +20472,7 @@ router10.get("/admin/applications", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router10.patch("/applications/:id/status", authenticate, async (req, res, next) => {
+router12.patch("/applications/:id/status", authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -16687,12 +20485,12 @@ router10.patch("/applications/:id/status", authenticate, async (req, res, next) 
     next(error);
   }
 });
-var marketplace_routes_default = router10;
+var marketplace_routes_default = router12;
 
 // server/modules/marketplace/filmProduction.routes.ts
-import { Router as Router12 } from "express";
+import { Router as Router15 } from "express";
 init_database();
-var router11 = Router12();
+var router13 = Router15();
 var dbHydrated = false;
 async function hydrateProfessionalsFromDb() {
   if (dbHydrated) return;
@@ -17097,7 +20895,7 @@ function sanitizeProfile(profile, requesterUserId, requesterEmail, isAdmin = fal
   }
   return sanitized;
 }
-router11.get("/filters", (req, res) => {
+router13.get("/filters", (req, res) => {
   const roles = [
     "Actor",
     "Actress",
@@ -17285,9 +21083,9 @@ var handleListProfessionals = async (req, res, next) => {
     next(error);
   }
 };
-router11.get("/professionals", optionalAuthenticate, handleListProfessionals);
-router11.get("/professionals/search", optionalAuthenticate, handleListProfessionals);
-router11.get("/professionals/me", optionalAuthenticate, async (req, res, next) => {
+router13.get("/professionals", optionalAuthenticate, handleListProfessionals);
+router13.get("/professionals/search", optionalAuthenticate, handleListProfessionals);
+router13.get("/professionals/me", optionalAuthenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const userId = req.user?.userId;
@@ -17306,7 +21104,7 @@ router11.get("/professionals/me", optionalAuthenticate, async (req, res, next) =
     next(error);
   }
 });
-router11.post("/professionals", optionalAuthenticate, async (req, res, next) => {
+router13.post("/professionals", optionalAuthenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const body = req.body || {};
@@ -17363,7 +21161,7 @@ router11.post("/professionals", optionalAuthenticate, async (req, res, next) => 
     next(error);
   }
 });
-router11.put("/professionals/me", authenticate, async (req, res, next) => {
+router13.put("/professionals/me", authenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const userId = req.user?.userId;
@@ -17391,7 +21189,7 @@ router11.put("/professionals/me", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router11.get("/professionals/:username", optionalAuthenticate, async (req, res, next) => {
+router13.get("/professionals/:username", optionalAuthenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const rawParam = req.params.username.trim();
@@ -17423,7 +21221,7 @@ router11.get("/professionals/:username", optionalAuthenticate, async (req, res, 
     next(error);
   }
 });
-router11.post("/professionals/invite", authenticate, (req, res, next) => {
+router13.post("/professionals/invite", authenticate, (req, res, next) => {
   try {
     const { projectId, projectTitle, projectRole, message, recipientProfileId, recipientEmail, recipientName } = req.body;
     const senderEmail = req.user?.email || "filmmaker@cinevenue.com";
@@ -17455,7 +21253,7 @@ router11.post("/professionals/invite", authenticate, (req, res, next) => {
     next(error);
   }
 });
-router11.post("/professionals/consider", authenticate, (req, res, next) => {
+router13.post("/professionals/consider", authenticate, (req, res, next) => {
   try {
     const { castingCallId, projectTitle, characterName, recipientProfileId, recipientEmail, recipientName, notes } = req.body;
     const senderEmail = req.user?.email || "director@cinevenue.com";
@@ -17485,7 +21283,7 @@ router11.post("/professionals/consider", authenticate, (req, res, next) => {
     next(error);
   }
 });
-router11.post("/professionals/report", optionalAuthenticate, (req, res, next) => {
+router13.post("/professionals/report", optionalAuthenticate, (req, res, next) => {
   try {
     const { targetProfileId, targetUsername, targetFullName, reason, details } = req.body;
     const reporterEmail = req.user?.email || req.body.reporterEmail || "anonymous@cinevenue.com";
@@ -17514,7 +21312,7 @@ router11.post("/professionals/report", optionalAuthenticate, (req, res, next) =>
     next(error);
   }
 });
-router11.get("/admin/professionals", authenticate, async (req, res, next) => {
+router13.get("/admin/professionals", authenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const isAdmin = req.user?.role === "ADMIN" || req.user?.role === "SUPER_ADMIN";
@@ -17532,7 +21330,7 @@ router11.get("/admin/professionals", authenticate, async (req, res, next) => {
     next(error);
   }
 });
-router11.patch("/admin/professionals/:id/verify", authenticate, async (req, res, next) => {
+router13.patch("/admin/professionals/:id/verify", authenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const isAdmin = req.user?.role === "ADMIN" || req.user?.role === "SUPER_ADMIN";
@@ -17557,7 +21355,7 @@ router11.patch("/admin/professionals/:id/verify", authenticate, async (req, res,
     next(error);
   }
 });
-router11.patch("/admin/professionals/:id/status", authenticate, async (req, res, next) => {
+router13.patch("/admin/professionals/:id/status", authenticate, async (req, res, next) => {
   try {
     await hydrateProfessionalsFromDb();
     const isAdmin = req.user?.role === "ADMIN" || req.user?.role === "SUPER_ADMIN";
@@ -17582,7 +21380,7 @@ router11.patch("/admin/professionals/:id/status", authenticate, async (req, res,
     next(error);
   }
 });
-router11.get("/admin/reports", authenticate, (req, res, next) => {
+router13.get("/admin/reports", authenticate, (req, res, next) => {
   try {
     const isAdmin = req.user?.role === "ADMIN" || req.user?.role === "SUPER_ADMIN";
     if (!isAdmin) {
@@ -17599,12 +21397,12 @@ router11.get("/admin/reports", authenticate, (req, res, next) => {
     next(error);
   }
 });
-var filmProduction_routes_default = router11;
+var filmProduction_routes_default = router13;
 
 // server/modules/admin/admin.routes.ts
 init_database();
-import { Router as Router13 } from "express";
-var router12 = Router13();
+import { Router as Router16 } from "express";
+var router14 = Router16();
 var verifyAdminPasscode = (req) => {
   const passcode = req.headers["x-admin-passcode"];
   return isValidAdminPasscode(passcode);
@@ -17624,11 +21422,11 @@ var verifyAdminAccess4 = (req, res, next) => {
     return authorize("SUPER_ADMIN", "ADMIN")(req, res, next);
   });
 };
-router12.use(verifyAdminAccess4);
-router12.get("/health", (req, res) => {
+router14.use(verifyAdminAccess4);
+router14.get("/health", (req, res) => {
   return res.json({ success: true, status: "ok", role: req.user?.role || "ADMIN" });
 });
-router12.get("/dashboard/metrics", async (req, res, next) => {
+router14.get("/dashboard/metrics", async (req, res, next) => {
   try {
     const totalBookings = await prisma.booking.count({ where: { status: "CONFIRMED" } });
     const totalUsers = await prisma.user.count();
@@ -17666,7 +21464,7 @@ router12.get("/dashboard/metrics", async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/users", async (req, res, next) => {
+router14.get("/users", async (req, res, next) => {
   try {
     const users = await prisma.user.findMany({
       select: {
@@ -17688,7 +21486,7 @@ router12.get("/users", async (req, res, next) => {
     next(error);
   }
 });
-router12.patch("/users/:id/role", authorize("SUPER_ADMIN"), async (req, res, next) => {
+router14.patch("/users/:id/role", authorize("SUPER_ADMIN"), async (req, res, next) => {
   try {
     const { id } = req.params;
     const { role } = req.body;
@@ -17725,7 +21523,7 @@ router12.patch("/users/:id/role", authorize("SUPER_ADMIN"), async (req, res, nex
     next(error);
   }
 });
-router12.get("/audit-logs", async (req, res, next) => {
+router14.get("/audit-logs", async (req, res, next) => {
   try {
     const logs = await prisma.financialAuditLog.findMany({
       orderBy: { createdAt: "desc" },
@@ -17739,7 +21537,7 @@ router12.get("/audit-logs", async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/bookings", async (req, res, next) => {
+router14.get("/bookings", async (req, res, next) => {
   try {
     const bookings = await prisma.booking.findMany({
       include: {
@@ -17761,7 +21559,7 @@ router12.get("/bookings", async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/settings", async (req, res, next) => {
+router14.get("/settings", async (req, res, next) => {
   try {
     const settings = await prisma.platformSetting.findMany();
     return res.json({
@@ -17772,7 +21570,7 @@ router12.get("/settings", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/settings", authorize("SUPER_ADMIN"), async (req, res, next) => {
+router14.post("/settings", authorize("SUPER_ADMIN"), async (req, res, next) => {
   try {
     const { key, value, description } = req.body;
     const setting = await prisma.platformSetting.upsert({
@@ -17789,7 +21587,7 @@ router12.post("/settings", authorize("SUPER_ADMIN"), async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/settings/global", async (req, res, next) => {
+router14.get("/settings/global", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -17824,7 +21622,7 @@ router12.get("/settings/global", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/settings/global", async (req, res, next) => {
+router14.post("/settings/global", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -17973,7 +21771,7 @@ router12.post("/settings/global", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/settings/subwebsite", async (req, res, next) => {
+router14.post("/settings/subwebsite", async (req, res, next) => {
   try {
     const { enabled, message } = req.body;
     if (typeof enabled !== "boolean") {
@@ -18266,12 +22064,12 @@ var handleGlobalSettingsUpdate = async (req, res, next) => {
     next(error);
   }
 };
-router12.put("/settings/global", handleGlobalSettingsUpdate);
-router12.post("/settings/global", handleGlobalSettingsUpdate);
-router12.put("/settings/subwebsite", handleGlobalSettingsUpdate);
-router12.post("/settings/subwebsite", handleGlobalSettingsUpdate);
-router12.put("/settings/maintenance", handleGlobalSettingsUpdate);
-router12.post("/settings/maintenance", handleGlobalSettingsUpdate);
+router14.put("/settings/global", handleGlobalSettingsUpdate);
+router14.post("/settings/global", handleGlobalSettingsUpdate);
+router14.put("/settings/subwebsite", handleGlobalSettingsUpdate);
+router14.post("/settings/subwebsite", handleGlobalSettingsUpdate);
+router14.put("/settings/maintenance", handleGlobalSettingsUpdate);
+router14.post("/settings/maintenance", handleGlobalSettingsUpdate);
 var handleAdminSystemMaintenance = async (req, res, next) => {
   try {
     const isAuthorized = verifyAdminPasscode(req);
@@ -18381,8 +22179,8 @@ var handleAdminSystemMaintenance = async (req, res, next) => {
     next(error);
   }
 };
-router12.put("/system/maintenance", handleAdminSystemMaintenance);
-router12.post("/system/maintenance", handleAdminSystemMaintenance);
+router14.put("/system/maintenance", handleAdminSystemMaintenance);
+router14.post("/system/maintenance", handleAdminSystemMaintenance);
 var handleAdminSubsiteMaintenance = async (req, res, next) => {
   try {
     const isAuthorized = verifyAdminPasscode(req);
@@ -18491,9 +22289,9 @@ var handleAdminSubsiteMaintenance = async (req, res, next) => {
     next(error);
   }
 };
-router12.put("/subsites/:subsiteId/maintenance", handleAdminSubsiteMaintenance);
-router12.post("/subsites/:subsiteId/maintenance", handleAdminSubsiteMaintenance);
-router12.get("/events", async (req, res, next) => {
+router14.put("/subsites/:subsiteId/maintenance", handleAdminSubsiteMaintenance);
+router14.post("/subsites/:subsiteId/maintenance", handleAdminSubsiteMaintenance);
+router14.get("/events", async (req, res, next) => {
   try {
     const events = await prisma.event.findMany({
       include: {
@@ -18536,7 +22334,7 @@ router12.get("/events", async (req, res, next) => {
     return res.json({ success: true, events: [] });
   }
 });
-router12.post("/events", async (req, res, next) => {
+router14.post("/events", async (req, res, next) => {
   try {
     const body = req.body || {};
     const title = body.title ? String(body.title).trim() : "Untitled Event";
@@ -18681,7 +22479,7 @@ router12.post("/events", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/events/:eventId/cancel", async (req, res, next) => {
+router14.post("/events/:eventId/cancel", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     try {
@@ -18701,7 +22499,7 @@ router12.post("/events/:eventId/cancel", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/events/:eventId/publish", async (req, res, next) => {
+router14.post("/events/:eventId/publish", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     try {
@@ -18721,7 +22519,7 @@ router12.post("/events/:eventId/publish", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/events/:eventId/unpublish", async (req, res, next) => {
+router14.post("/events/:eventId/unpublish", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     try {
@@ -18741,7 +22539,7 @@ router12.post("/events/:eventId/unpublish", async (req, res, next) => {
     next(error);
   }
 });
-router12.patch("/events/:eventId/status", async (req, res, next) => {
+router14.patch("/events/:eventId/status", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     const { status, bookingStatus } = req.body;
@@ -18763,7 +22561,7 @@ router12.patch("/events/:eventId/status", async (req, res, next) => {
     next(error);
   }
 });
-router12.delete("/events/:eventId", async (req, res, next) => {
+router14.delete("/events/:eventId", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     try {
@@ -18782,7 +22580,7 @@ router12.delete("/events/:eventId", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/events/:eventId/approve-fee", async (req, res, next) => {
+router14.post("/events/:eventId/approve-fee", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     const event = await prisma.event.findUnique({ where: { id: eventId } });
@@ -18824,7 +22622,7 @@ router12.post("/events/:eventId/approve-fee", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/events/:eventId/reject-fee", async (req, res, next) => {
+router14.post("/events/:eventId/reject-fee", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     const event = await prisma.event.findUnique({ where: { id: eventId } });
@@ -18863,7 +22661,7 @@ router12.post("/events/:eventId/reject-fee", async (req, res, next) => {
     next(error);
   }
 });
-router12.patch("/events/:eventId/fee-settings", async (req, res, next) => {
+router14.patch("/events/:eventId/fee-settings", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     const event = await prisma.event.findUnique({ where: { id: eventId } });
@@ -18916,7 +22714,7 @@ router12.patch("/events/:eventId/fee-settings", async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/events/:eventId/fee-audit-logs", async (req, res, next) => {
+router14.get("/events/:eventId/fee-audit-logs", async (req, res, next) => {
   try {
     const { eventId } = req.params;
     const logs = await prisma.eventFeeAuditLog.findMany({
@@ -18963,7 +22761,7 @@ async function uploadToCloudinaryIfConfigured(dataUrlOrUrl, folder = "cinevenue/
   }
   return null;
 }
-router12.post("/uploads/event-poster", async (req, res) => {
+router14.post("/uploads/event-poster", async (req, res) => {
   const body = req.body || {};
   const rawImage = body.image || body.url || body.dataUrl || "";
   const alt = body.alt || "Event Poster";
@@ -18992,7 +22790,7 @@ router12.post("/uploads/event-poster", async (req, res) => {
     file: { url, publicId, alt }
   });
 });
-router12.post("/uploads/event-banner", async (req, res) => {
+router14.post("/uploads/event-banner", async (req, res) => {
   const body = req.body || {};
   const rawImage = body.image || body.url || body.dataUrl || "";
   const alt = body.alt || "Event Banner";
@@ -19021,7 +22819,7 @@ router12.post("/uploads/event-banner", async (req, res) => {
     file: { url, publicId, alt }
   });
 });
-router12.post("/uploads/image", async (req, res) => {
+router14.post("/uploads/image", async (req, res) => {
   const body = req.body || {};
   const rawImage = body.image || body.url || body.dataUrl || "";
   const folder = body.folder || "cinevenue/movies";
@@ -19051,7 +22849,7 @@ router12.post("/uploads/image", async (req, res) => {
     file: { url, publicId, alt }
   });
 });
-router12.get("/movie-fees", async (req, res, next) => {
+router14.get("/movie-fees", async (req, res, next) => {
   try {
     const configs = await movieFeeService.getAllConfigs();
     const globalSettings = movieFeeService.getGlobalSettings();
@@ -19066,7 +22864,7 @@ router12.get("/movie-fees", async (req, res, next) => {
     next(error);
   }
 });
-router12.post("/movie-fees", async (req, res, next) => {
+router14.post("/movie-fees", async (req, res, next) => {
   try {
     const actorEmail = req.user?.email || "Super Admin";
     const created = await movieFeeService.createConfig(req.body, actorEmail);
@@ -19079,7 +22877,7 @@ router12.post("/movie-fees", async (req, res, next) => {
     next(error);
   }
 });
-router12.put("/movie-fees/:id", async (req, res, next) => {
+router14.put("/movie-fees/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -19093,7 +22891,7 @@ router12.put("/movie-fees/:id", async (req, res, next) => {
     next(error);
   }
 });
-router12.delete("/movie-fees/:id", async (req, res, next) => {
+router14.delete("/movie-fees/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -19106,7 +22904,7 @@ router12.delete("/movie-fees/:id", async (req, res, next) => {
     next(error);
   }
 });
-router12.patch("/movie-fees/settings", async (req, res, next) => {
+router14.patch("/movie-fees/settings", async (req, res, next) => {
   try {
     const actorEmail = req.user?.email || "Super Admin";
     const updated = await movieFeeService.updateGlobalSettings(req.body, actorEmail);
@@ -19119,7 +22917,7 @@ router12.patch("/movie-fees/settings", async (req, res, next) => {
     next(error);
   }
 });
-router12.get("/movie-fees/audit-logs", async (req, res, next) => {
+router14.get("/movie-fees/audit-logs", async (req, res, next) => {
   try {
     const logs = await movieFeeService.getAuditLogs();
     return res.json({
@@ -19130,13 +22928,13 @@ router12.get("/movie-fees/audit-logs", async (req, res, next) => {
     next(error);
   }
 });
-var admin_routes_default = router12;
+var admin_routes_default = router14;
 
 // server/modules/pos/pos.routes.ts
 init_database();
-import { Router as Router14 } from "express";
-var router13 = Router14();
-router13.post("/webhooks/pos/:integrationId", async (req, res, next) => {
+import { Router as Router17 } from "express";
+var router15 = Router17();
+router15.post("/webhooks/pos/:integrationId", async (req, res, next) => {
   try {
     const { integrationId } = req.params;
     const signatureHeader = req.headers["x-pos-signature"];
@@ -19153,7 +22951,7 @@ router13.post("/webhooks/pos/:integrationId", async (req, res, next) => {
     });
   }
 });
-router13.get("/pos/availability/:theatreId/:showId", async (req, res, next) => {
+router15.get("/pos/availability/:theatreId/:showId", async (req, res, next) => {
   try {
     const { theatreId, showId } = req.params;
     const theatre = await prisma.theatre.findFirst({
@@ -19190,7 +22988,7 @@ router13.get("/pos/availability/:theatreId/:showId", async (req, res, next) => {
     });
   }
 });
-router13.post("/pos/hold", async (req, res, next) => {
+router15.post("/pos/hold", async (req, res, next) => {
   try {
     const { theatreId, showId, seatIds, userId } = req.body;
     if (!theatreId || !showId || !Array.isArray(seatIds) || seatIds.length === 0) {
@@ -19232,7 +23030,7 @@ router13.post("/pos/hold", async (req, res, next) => {
     });
   }
 });
-router13.post("/pos/release", async (req, res, next) => {
+router15.post("/pos/release", async (req, res, next) => {
   try {
     const { theatreId, showId, posHoldId, seatIds } = req.body;
     if (theatreId && showId && posHoldId) {
@@ -19248,7 +23046,7 @@ router13.post("/pos/release", async (req, res, next) => {
     return res.json({ success: true, message: "Release acknowledged" });
   }
 });
-router13.post("/pos/cancel", async (req, res, next) => {
+router15.post("/pos/cancel", async (req, res, next) => {
   try {
     const { bookingId, reason } = req.body;
     if (!bookingId) {
@@ -19283,8 +23081,8 @@ var verifyAdminAccess5 = (req, res, next) => {
     return authorize("SUPER_ADMIN", "ADMIN")(req, res, next);
   });
 };
-router13.use("/admin", verifyAdminAccess5);
-router13.get("/admin/integrations", async (req, res, next) => {
+router15.use("/admin", verifyAdminAccess5);
+router15.get("/admin/integrations", async (req, res, next) => {
   try {
     const theatres = await prisma.theatre.findMany({
       include: {
@@ -19324,7 +23122,7 @@ router13.get("/admin/integrations", async (req, res, next) => {
     next(error);
   }
 });
-router13.get("/admin/integrations/:id", async (req, res, next) => {
+router15.get("/admin/integrations/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     let pos = await prisma.theatrePosIntegration.findFirst({
@@ -19383,7 +23181,7 @@ router13.get("/admin/integrations/:id", async (req, res, next) => {
     next(error);
   }
 });
-router13.post("/admin/integrations", async (req, res, next) => {
+router15.post("/admin/integrations", async (req, res, next) => {
   try {
     const {
       theatreId,
@@ -19435,7 +23233,7 @@ router13.post("/admin/integrations", async (req, res, next) => {
     next(error);
   }
 });
-router13.put("/admin/integrations/:id", async (req, res, next) => {
+router15.put("/admin/integrations/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, liveBookingEnabled, seatHoldDurationMinutes, syncFrequency } = req.body;
@@ -19456,7 +23254,7 @@ router13.put("/admin/integrations/:id", async (req, res, next) => {
     next(error);
   }
 });
-router13.post("/admin/integrations/:id/test", async (req, res, next) => {
+router15.post("/admin/integrations/:id/test", async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await posIntegrationService.testConnection(id);
@@ -19471,7 +23269,7 @@ router13.post("/admin/integrations/:id/test", async (req, res, next) => {
     });
   }
 });
-router13.post("/admin/integrations/:id/sync", async (req, res, next) => {
+router15.post("/admin/integrations/:id/sync", async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await posIntegrationService.syncData(id);
@@ -19487,7 +23285,7 @@ router13.post("/admin/integrations/:id/sync", async (req, res, next) => {
     });
   }
 });
-router13.post("/admin/integrations/:id/regenerate-webhook-secret", async (req, res, next) => {
+router15.post("/admin/integrations/:id/regenerate-webhook-secret", async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await posIntegrationService.regenerateWebhookSecret(id);
@@ -19500,7 +23298,7 @@ router13.post("/admin/integrations/:id/regenerate-webhook-secret", async (req, r
     next(error);
   }
 });
-router13.post("/admin/integrations/:id/reconcile", async (req, res, next) => {
+router15.post("/admin/integrations/:id/reconcile", async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await posIntegrationService.runReconciliation(id);
@@ -19512,7 +23310,7 @@ router13.post("/admin/integrations/:id/reconcile", async (req, res, next) => {
     next(error);
   }
 });
-router13.post("/admin/integrations/:id/toggle-live", async (req, res, next) => {
+router15.post("/admin/integrations/:id/toggle-live", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { enabled } = req.body;
@@ -19526,7 +23324,7 @@ router13.post("/admin/integrations/:id/toggle-live", async (req, res, next) => {
     next(error);
   }
 });
-router13.get("/admin/integrations/:id/logs", async (req, res, next) => {
+router15.get("/admin/integrations/:id/logs", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { event, status, limit } = req.query;
@@ -19547,14 +23345,14 @@ router13.get("/admin/integrations/:id/logs", async (req, res, next) => {
     next(error);
   }
 });
-var pos_routes_default = router13;
+var pos_routes_default = router15;
 
 // server/modules/tickets/ticket.routes.ts
 init_database();
 init_logger();
-import { Router as Router15 } from "express";
-var router14 = Router15();
-var handleVerifyTicket = async (req, res, next) => {
+import { Router as Router18 } from "express";
+var router16 = Router18();
+router16.all("/verify", async (req, res, next) => {
   try {
     const token = req.query.token || req.body?.token;
     const doCheckIn = req.query.checkIn === "true" || req.body?.checkIn === true;
@@ -19805,21 +23603,23 @@ var handleVerifyTicket = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-};
-router14.all("/verify", handleVerifyTicket);
-router14.all("/validate", handleVerifyTicket);
-var ticket_routes_default = router14;
+});
+router16.all("/validate", async (req, res, next) => {
+  req.url = "/verify";
+  return router16.handle(req, res, next);
+});
+var ticket_routes_default = router16;
 
 // server/modules/notifications/notification.routes.ts
 init_logger();
 init_emailService();
-import { Router as Router16 } from "express";
+import { Router as Router19 } from "express";
 
 // server/modules/notifications/deviceToken.service.ts
 init_logger();
-import fs9 from "fs";
-import path9 from "path";
-var STORE_PATH2 = path9.resolve(process.cwd(), "server/config/device_tokens.json");
+import fs15 from "fs";
+import path15 from "path";
+var STORE_PATH3 = path15.resolve(process.cwd(), "server/config/device_tokens.json");
 var DeviceTokenService = class {
   constructor() {
     this.tokens = /* @__PURE__ */ new Map();
@@ -19829,8 +23629,8 @@ var DeviceTokenService = class {
   loadTokens() {
     if (this.isLoaded) return;
     try {
-      if (fs9.existsSync(STORE_PATH2)) {
-        const raw = fs9.readFileSync(STORE_PATH2, "utf8");
+      if (fs15.existsSync(STORE_PATH3)) {
+        const raw = fs15.readFileSync(STORE_PATH3, "utf8");
         const list = JSON.parse(raw);
         if (Array.isArray(list)) {
           for (const item of list) {
@@ -19846,12 +23646,12 @@ var DeviceTokenService = class {
   }
   persistTokens() {
     try {
-      const dir = path9.dirname(STORE_PATH2);
-      if (!fs9.existsSync(dir)) {
-        fs9.mkdirSync(dir, { recursive: true });
+      const dir = path15.dirname(STORE_PATH3);
+      if (!fs15.existsSync(dir)) {
+        fs15.mkdirSync(dir, { recursive: true });
       }
       const list = Array.from(this.tokens.values());
-      fs9.writeFileSync(STORE_PATH2, JSON.stringify(list, null, 2), "utf8");
+      fs15.writeFileSync(STORE_PATH3, JSON.stringify(list, null, 2), "utf8");
     } catch (err) {
       logger.warn(`[DeviceTokenService] Failed to persist device tokens: ${err.message}`);
     }
@@ -20146,9 +23946,9 @@ var pushDispatcherService = new PushDispatcherService();
 // server/modules/notifications/reminder.service.ts
 init_logger();
 init_database();
-import fs10 from "fs";
-import path10 from "path";
-var CONFIG_PATH = path10.resolve(process.cwd(), "server/config/booking_reminders.json");
+import fs16 from "fs";
+import path16 from "path";
+var CONFIG_PATH = path16.resolve(process.cwd(), "server/config/booking_reminders.json");
 var DEFAULT_SETTINGS = {
   movieRemindersEnabled: true,
   eventRemindersEnabled: true,
@@ -20174,8 +23974,8 @@ var DEFAULT_SETTINGS = {
 var ReminderService = class {
   readStore() {
     try {
-      if (fs10.existsSync(CONFIG_PATH)) {
-        const raw = fs10.readFileSync(CONFIG_PATH, "utf-8");
+      if (fs16.existsSync(CONFIG_PATH)) {
+        const raw = fs16.readFileSync(CONFIG_PATH, "utf-8");
         const parsed = JSON.parse(raw);
         return {
           settings: parsed.settings || DEFAULT_SETTINGS,
@@ -20189,11 +23989,11 @@ var ReminderService = class {
   }
   writeStore(data) {
     try {
-      const dir = path10.dirname(CONFIG_PATH);
-      if (!fs10.existsSync(dir)) {
-        fs10.mkdirSync(dir, { recursive: true });
+      const dir = path16.dirname(CONFIG_PATH);
+      if (!fs16.existsSync(dir)) {
+        fs16.mkdirSync(dir, { recursive: true });
       }
-      fs10.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 2), "utf-8");
+      fs16.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 2), "utf-8");
     } catch (err) {
       logger.error("[ReminderService] Error writing store to disk:", err);
     }
@@ -20223,21 +24023,20 @@ var ReminderService = class {
     this.writeStore(store);
     try {
       const current = await prisma.appSettings.findUnique({ where: { id: "global_default" } });
-      const currentControls = current?.serviceControls && typeof current.serviceControls === "object" && !Array.isArray(current.serviceControls) ? current.serviceControls : {};
-      const serializedReminderSettings = JSON.parse(JSON.stringify(merged));
+      const currentControls = current?.serviceControls || {};
       await prisma.appSettings.upsert({
         where: { id: "global_default" },
         update: {
           serviceControls: {
             ...currentControls,
-            reminderSettings: serializedReminderSettings
+            reminderSettings: merged
           },
           updatedBy,
           updatedAt: /* @__PURE__ */ new Date()
         },
         create: {
           id: "global_default",
-          serviceControls: { reminderSettings: serializedReminderSettings },
+          serviceControls: { reminderSettings: merged },
           updatedBy
         }
       });
@@ -20287,8 +24086,8 @@ var ReminderService = class {
 var reminderService = new ReminderService();
 
 // server/modules/notifications/notification.routes.ts
-var router15 = Router16();
-router15.post("/device-token", optionalAuthenticate, async (req, res, next) => {
+var router17 = Router19();
+router17.post("/device-token", optionalAuthenticate, async (req, res, next) => {
   try {
     const { token, platform, deviceId, deviceModel, appVersion } = req.body || {};
     const userId = req.user?.userId || req.body?.userId || null;
@@ -20331,9 +24130,9 @@ var handleTokenDeactivation = async (req, res, next) => {
     next(error);
   }
 };
-router15.post("/device-token/deactivate", optionalAuthenticate, handleTokenDeactivation);
-router15.delete("/device-token", optionalAuthenticate, handleTokenDeactivation);
-router15.get("/device-tokens/stats", async (req, res, next) => {
+router17.post("/device-token/deactivate", optionalAuthenticate, handleTokenDeactivation);
+router17.delete("/device-token", optionalAuthenticate, handleTokenDeactivation);
+router17.get("/device-tokens/stats", async (req, res, next) => {
   try {
     const stats = deviceTokenService.getTotalTokensCount();
     return res.json({ success: true, data: stats });
@@ -20341,7 +24140,7 @@ router15.get("/device-tokens/stats", async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/send-push", optionalAuthenticate, async (req, res, next) => {
+router17.post("/send-push", optionalAuthenticate, async (req, res, next) => {
   try {
     const { userId, token, title, body, data, category } = req.body || {};
     if (!title || !body) {
@@ -20369,7 +24168,7 @@ router15.post("/send-push", optionalAuthenticate, async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/send-ticket-email", async (req, res, next) => {
+router17.post("/send-ticket-email", async (req, res, next) => {
   try {
     const toEmail = req.body.email || req.body.recipientEmail || req.body.to;
     if (!toEmail) {
@@ -20445,7 +24244,7 @@ router15.post("/send-ticket-email", async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/send-ticket-sms", async (req, res, next) => {
+router17.post("/send-ticket-sms", async (req, res, next) => {
   try {
     const {
       phone,
@@ -20475,7 +24274,7 @@ router15.post("/send-ticket-sms", async (req, res, next) => {
     next(error);
   }
 });
-router15.get("/reminders/settings", async (req, res, next) => {
+router17.get("/reminders/settings", async (req, res, next) => {
   try {
     const settings = await reminderService.getSettings();
     return res.json({ success: true, data: settings });
@@ -20483,7 +24282,7 @@ router15.get("/reminders/settings", async (req, res, next) => {
     next(error);
   }
 });
-router15.put("/reminders/settings", async (req, res, next) => {
+router17.put("/reminders/settings", async (req, res, next) => {
   try {
     const updatedBy = req.user?.name || req.user?.email || "Admin";
     const settings = await reminderService.updateSettings(req.body, updatedBy);
@@ -20496,7 +24295,7 @@ router15.put("/reminders/settings", async (req, res, next) => {
     next(error);
   }
 });
-router15.get("/reminders/logs", async (req, res, next) => {
+router17.get("/reminders/logs", async (req, res, next) => {
   try {
     const limit = parseInt(req.query.limit) || 50;
     const logs = await reminderService.getLogs(limit);
@@ -20505,7 +24304,7 @@ router15.get("/reminders/logs", async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/reminders/schedule", async (req, res, next) => {
+router17.post("/reminders/schedule", async (req, res, next) => {
   try {
     const { bookingId, type, title, venueName, recipient, intervals } = req.body;
     if (!bookingId || !title || !venueName) {
@@ -20537,7 +24336,7 @@ router15.post("/reminders/schedule", async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/reminders/cancel", async (req, res, next) => {
+router17.post("/reminders/cancel", async (req, res, next) => {
   try {
     const { bookingId, reason } = req.body;
     if (!bookingId) {
@@ -20553,7 +24352,7 @@ router15.post("/reminders/cancel", async (req, res, next) => {
     next(error);
   }
 });
-router15.post("/reminders/test-dispatch", async (req, res, next) => {
+router17.post("/reminders/test-dispatch", async (req, res, next) => {
   try {
     const { type = "MOVIE", title, venueName, recipient } = req.body;
     const settings = await reminderService.getSettings();
@@ -20585,18 +24384,18 @@ router15.post("/reminders/test-dispatch", async (req, res, next) => {
     next(error);
   }
 });
-var notification_routes_default = router15;
+var notification_routes_default = router17;
 
 // server/modules/advertising/advertising.routes.ts
-import { Router as Router17 } from "express";
+import { Router as Router20 } from "express";
 
 // server/modules/advertising/advertising.service.ts
 init_env();
 init_logger();
-import fs11 from "fs";
-import path11 from "path";
-var DATA_FILE_PATH = path11.resolve(process.cwd(), "server/config/live_banner_campaigns.json");
-var PLACEMENTS_FILE_PATH = path11.resolve(process.cwd(), "server/config/live_banner_placements.json");
+import fs17 from "fs";
+import path17 from "path";
+var DATA_FILE_PATH = path17.resolve(process.cwd(), "server/config/live_banner_campaigns.json");
+var PLACEMENTS_FILE_PATH = path17.resolve(process.cwd(), "server/config/live_banner_placements.json");
 var DEFAULT_PLACEMENTS = [
   {
     id: "homepage_top",
@@ -20757,14 +24556,14 @@ var AdvertisingService = class {
   loadData() {
     if (this.isLoaded) return;
     try {
-      if (fs11.existsSync(PLACEMENTS_FILE_PATH)) {
-        const raw = fs11.readFileSync(PLACEMENTS_FILE_PATH, "utf8");
+      if (fs17.existsSync(PLACEMENTS_FILE_PATH)) {
+        const raw = fs17.readFileSync(PLACEMENTS_FILE_PATH, "utf8");
         this.placements = JSON.parse(raw);
       } else {
         this.savePlacements();
       }
-      if (fs11.existsSync(DATA_FILE_PATH)) {
-        const raw = fs11.readFileSync(DATA_FILE_PATH, "utf8");
+      if (fs17.existsSync(DATA_FILE_PATH)) {
+        const raw = fs17.readFileSync(DATA_FILE_PATH, "utf8");
         this.campaigns = JSON.parse(raw);
       } else {
         this.saveCampaigns();
@@ -20780,18 +24579,18 @@ var AdvertisingService = class {
   }
   saveCampaigns() {
     try {
-      const dir = path11.dirname(DATA_FILE_PATH);
-      if (!fs11.existsSync(dir)) fs11.mkdirSync(dir, { recursive: true });
-      fs11.writeFileSync(DATA_FILE_PATH, JSON.stringify(this.campaigns, null, 2), "utf8");
+      const dir = path17.dirname(DATA_FILE_PATH);
+      if (!fs17.existsSync(dir)) fs17.mkdirSync(dir, { recursive: true });
+      fs17.writeFileSync(DATA_FILE_PATH, JSON.stringify(this.campaigns, null, 2), "utf8");
     } catch (err) {
       logger.error(`Failed saving live banner campaigns: ${err.message}`);
     }
   }
   savePlacements() {
     try {
-      const dir = path11.dirname(PLACEMENTS_FILE_PATH);
-      if (!fs11.existsSync(dir)) fs11.mkdirSync(dir, { recursive: true });
-      fs11.writeFileSync(PLACEMENTS_FILE_PATH, JSON.stringify(this.placements, null, 2), "utf8");
+      const dir = path17.dirname(PLACEMENTS_FILE_PATH);
+      if (!fs17.existsSync(dir)) fs17.mkdirSync(dir, { recursive: true });
+      fs17.writeFileSync(PLACEMENTS_FILE_PATH, JSON.stringify(this.placements, null, 2), "utf8");
     } catch (err) {
       logger.error(`Failed saving live banner placements: ${err.message}`);
     }
@@ -21242,7 +25041,7 @@ var AdvertisingService = class {
 var advertisingService = new AdvertisingService();
 
 // server/modules/advertising/advertising.routes.ts
-var advertisingPublicRouter = Router17();
+var advertisingPublicRouter = Router20();
 advertisingPublicRouter.get("/placements", (req, res) => {
   const placements = advertisingService.getPlacements();
   return res.json({ success: true, data: { placements } });
@@ -21376,7 +25175,7 @@ advertisingPublicRouter.post("/track", (req, res) => {
   }
   return res.json({ success: true });
 });
-var adminAdvertisingRouter = Router17();
+var adminAdvertisingRouter = Router20();
 adminAdvertisingRouter.use((req, res, next) => {
   const passcode = req.headers["x-admin-passcode"] || req.query.passcode;
   if (isValidAdminPasscode(passcode)) {
@@ -21505,13 +25304,13 @@ adminAdvertisingRouter.get("/reports", (req, res) => {
 
 // server/modules/admin/employee.routes.ts
 init_database();
-import { Router as Router18 } from "express";
-import bcrypt3 from "bcryptjs";
+import { Router as Router21 } from "express";
+import bcrypt4 from "bcryptjs";
 import jwt3 from "jsonwebtoken";
-import fs12 from "fs";
-import path12 from "path";
+import fs18 from "fs";
+import path18 from "path";
 init_env();
-var employeeRouter = Router18();
+var employeeRouter = Router21();
 var SYSTEM_MODULES = [
   { id: "EVENTS", label: "Event Management" },
   { id: "MOVIES", label: "Movie Management" },
@@ -21688,20 +25487,20 @@ var INITIAL_ROLES = [
     }
   }
 ];
-var FALLBACK_STORE_PATH3 = path12.resolve(process.cwd(), "server/config/employee_store.json");
+var FALLBACK_STORE_PATH3 = path18.resolve(process.cwd(), "server/config/employee_store.json");
 function loadFallbackStore2() {
   try {
-    if (fs12.existsSync(FALLBACK_STORE_PATH3)) {
-      const data = JSON.parse(fs12.readFileSync(FALLBACK_STORE_PATH3, "utf-8"));
+    if (fs18.existsSync(FALLBACK_STORE_PATH3)) {
+      const data = JSON.parse(fs18.readFileSync(FALLBACK_STORE_PATH3, "utf-8"));
       return data;
     }
   } catch (err) {
     console.error("[EMPLOYEE_STORE_READ_ERROR]", err);
   }
-  const initialHash = bcrypt3.hashSync("Amarnath123", 10);
-  const eventMgrHash = bcrypt3.hashSync("EventMgr@2026", 10);
-  const movieMgrHash = bcrypt3.hashSync("MovieMgr@2026", 10);
-  const finHash = bcrypt3.hashSync("Finance@2026", 10);
+  const initialHash = bcrypt4.hashSync("Amarnath123", 10);
+  const eventMgrHash = bcrypt4.hashSync("EventMgr@2026", 10);
+  const movieMgrHash = bcrypt4.hashSync("MovieMgr@2026", 10);
+  const finHash = bcrypt4.hashSync("Finance@2026", 10);
   const initialStore = {
     employees: [
       {
@@ -21802,9 +25601,9 @@ function loadFallbackStore2() {
 }
 function saveFallbackStore2(store) {
   try {
-    const dir = path12.dirname(FALLBACK_STORE_PATH3);
-    if (!fs12.existsSync(dir)) fs12.mkdirSync(dir, { recursive: true });
-    fs12.writeFileSync(FALLBACK_STORE_PATH3, JSON.stringify(store, null, 2), "utf-8");
+    const dir = path18.dirname(FALLBACK_STORE_PATH3);
+    if (!fs18.existsSync(dir)) fs18.mkdirSync(dir, { recursive: true });
+    fs18.writeFileSync(FALLBACK_STORE_PATH3, JSON.stringify(store, null, 2), "utf-8");
   } catch (err) {
     console.error("[EMPLOYEE_STORE_WRITE_ERROR]", err);
   }
@@ -21908,7 +25707,7 @@ employeeRouter.post("/auth/employee-login", async (req, res) => {
         }
       });
     }
-    const passwordMatch = await bcrypt3.compare(password, employee.passwordHash);
+    const passwordMatch = await bcrypt4.compare(password, employee.passwordHash);
     if (!passwordMatch) {
       store.activityLogs.unshift({
         id: "log_" + Date.now(),
@@ -22146,7 +25945,7 @@ employeeRouter.post("/admin/employees", requireSuperAdmin, async (req, res) => {
         error: { code: "DUPLICATE_EMAIL", message: `Official email '${email}' is already registered.` }
       });
     }
-    const passwordHash = await bcrypt3.hash(password, 10);
+    const passwordHash = await bcrypt4.hash(password, 10);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const newEmp = {
       id: "emp_" + Date.now(),
@@ -22340,7 +26139,7 @@ employeeRouter.post("/admin/employees/:id/reset-password", requireSuperAdmin, as
       });
     }
     const emp = store.employees[empIdx];
-    const passwordHash = await bcrypt3.hash(newPassword, 10);
+    const passwordHash = await bcrypt4.hash(newPassword, 10);
     emp.passwordHash = passwordHash;
     emp.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     store.activityLogs.unshift({
@@ -22543,9 +26342,9 @@ employeeRouter.post("/admin/employees-logs/activity", (req, res) => {
 var employee_routes_default = employeeRouter;
 
 // server/modules/admin/entryLogs.routes.ts
-import { Router as Router19 } from "express";
+import { Router as Router22 } from "express";
 init_logger();
-var entryLogsRouter = Router19();
+var entryLogsRouter = Router22();
 var verifyEntryLogsAccess = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -22688,8 +26487,8 @@ entryLogsRouter.post("/entry-logs/export", verifyEntryLogsAccess, async (req, re
 });
 entryLogsRouter.post("/entry-logs/record-access", async (req, res) => {
   try {
-    const { path: path17, module, actorId, actorName, actorEmail, actorRole } = req.body || {};
-    if (!path17) {
+    const { path: path24, module, actorId, actorName, actorEmail, actorRole } = req.body || {};
+    if (!path24) {
       return res.status(400).json({ success: false, message: "Path is required" });
     }
     const record = await auditEntryLogService.recordPageAccess({
@@ -22697,7 +26496,7 @@ entryLogsRouter.post("/entry-logs/record-access", async (req, res) => {
       actorName: actorName || "Authenticated Client",
       actorEmail: actorEmail || null,
       actorRole: actorRole || "CUSTOMER",
-      path: String(path17),
+      path: String(path24),
       module: String(module || "NAV"),
       req
     });
@@ -22708,8 +26507,8 @@ entryLogsRouter.post("/entry-logs/record-access", async (req, res) => {
 });
 
 // server/modules/admin/fraudTrust.routes.ts
-import { Router as Router20 } from "express";
-var fraudTrustRouter = Router20();
+import { Router as Router23 } from "express";
+var fraudTrustRouter = Router23();
 var verifyFraudTrustAccess = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -22870,7 +26669,7 @@ fraudTrustRouter.post("/alerts/:id/restrict", verifyFraudTrustAccess, async (req
       email: req.user?.email,
       role: req.user?.role
     };
-    const updated = await fraudTrustService.restrictEntity(req.params.id, restrict, actor, reason);
+    const updated = await fraudTrustService.restrictEntity(req.params.id, restrict, reason, actor);
     return res.json({
       success: true,
       message: restrict ? "Entity has been restricted." : "Entity restriction lifted.",
@@ -22993,19 +26792,19 @@ fraudTrustRouter.get("/export", verifyFraudTrustAccess, async (req, res, next) =
 });
 
 // server/modules/admin/analytics.routes.ts
-import { Router as Router21 } from "express";
+import { Router as Router24 } from "express";
 
 // server/services/entertainmentAnalyticsService.ts
 init_database();
 init_logger();
-import fs13 from "fs";
-import path13 from "path";
+import fs19 from "fs";
+import path19 from "path";
 import Decimal from "decimal.js";
-var STORE_PATH3 = path13.resolve(process.cwd(), "server/config/analytics_store.json");
-function loadStore4() {
+var STORE_PATH4 = path19.resolve(process.cwd(), "server/config/analytics_store.json");
+function loadStore5() {
   try {
-    if (fs13.existsSync(STORE_PATH3)) {
-      return JSON.parse(fs13.readFileSync(STORE_PATH3, "utf-8"));
+    if (fs19.existsSync(STORE_PATH4)) {
+      return JSON.parse(fs19.readFileSync(STORE_PATH4, "utf-8"));
     }
   } catch (err) {
     logger.error("[EntertainmentAnalytics] Error loading fallback store", err);
@@ -23014,14 +26813,14 @@ function loadStore4() {
 }
 function saveStore4(data) {
   try {
-    const dir = path13.dirname(STORE_PATH3);
-    if (!fs13.existsSync(dir)) fs13.mkdirSync(dir, { recursive: true });
-    fs13.writeFileSync(STORE_PATH3, JSON.stringify(data, null, 2), "utf-8");
+    const dir = path19.dirname(STORE_PATH4);
+    if (!fs19.existsSync(dir)) fs19.mkdirSync(dir, { recursive: true });
+    fs19.writeFileSync(STORE_PATH4, JSON.stringify(data, null, 2), "utf-8");
   } catch (err) {
     logger.error("[EntertainmentAnalytics] Error saving fallback store", err);
   }
 }
-var memoryStore2 = loadStore4();
+var memoryStore2 = loadStore5();
 function isWithinDateRange(dateStr, filter) {
   if (!filter || !filter.range || filter.range === "all") return true;
   if (!dateStr) return true;
@@ -23132,7 +26931,7 @@ var EntertainmentAnalyticsService = class {
    */
   async getOverviewKPIs(filter = {}, actor) {
     const scopedFilter = this.enforceRoleScope(actor, filter);
-    memoryStore2 = loadStore4();
+    memoryStore2 = loadStore5();
     const includeMovies = scopedFilter.bookingType !== "EVENT";
     const includeEvents = scopedFilter.bookingType !== "MOVIE";
     const movieBookings = includeMovies ? this.filterMovieBookings(memoryStore2.movieBookings, scopedFilter) : [];
@@ -23198,7 +26997,7 @@ var EntertainmentAnalyticsService = class {
    */
   async getMovieAnalytics(filter = {}, actor) {
     const scopedFilter = this.enforceRoleScope(actor, filter);
-    memoryStore2 = loadStore4();
+    memoryStore2 = loadStore5();
     const bookings = this.filterMovieBookings(memoryStore2.movieBookings, scopedFilter);
     const confirmed = bookings.filter((b) => b.status === "CONFIRMED" || b.status === "SETTLED");
     const movieMap = /* @__PURE__ */ new Map();
@@ -23333,7 +27132,7 @@ var EntertainmentAnalyticsService = class {
    */
   async getEventAnalytics(filter = {}, actor) {
     const scopedFilter = this.enforceRoleScope(actor, filter);
-    memoryStore2 = loadStore4();
+    memoryStore2 = loadStore5();
     const registrations = this.filterEventRegistrations(memoryStore2.eventRegistrations, scopedFilter);
     const confirmed = registrations.filter((r) => r.status === "CONFIRMED" || r.status === "APPROVED");
     const categoryMap = /* @__PURE__ */ new Map();
@@ -23486,7 +27285,7 @@ var EntertainmentAnalyticsService = class {
    */
   async getFinancialAnalytics(filter = {}, actor) {
     const scopedFilter = this.enforceRoleScope(actor, filter);
-    memoryStore2 = loadStore4();
+    memoryStore2 = loadStore5();
     const movieBookings = this.filterMovieBookings(memoryStore2.movieBookings, scopedFilter);
     const eventRegistrations = this.filterEventRegistrations(memoryStore2.eventRegistrations, scopedFilter);
     const confirmedMovies = movieBookings.filter((b) => b.status === "CONFIRMED" || b.status === "SETTLED");
@@ -23546,7 +27345,7 @@ var EntertainmentAnalyticsService = class {
    */
   async getEngagementAndFunnel(filter = {}, actor) {
     this.enforceRoleScope(actor, filter);
-    memoryStore2 = loadStore4();
+    memoryStore2 = loadStore5();
     const events = memoryStore2.engagementEvents || [];
     const pageViewSessions = new Set(events.filter((e) => e.eventType === "PAGE_VIEW").map((e) => e.sessionId)).size || 1420;
     const selectListingSessions = new Set(events.filter((e) => e.eventType === "LISTING_SELECT").map((e) => e.sessionId)).size || 980;
@@ -23752,7 +27551,7 @@ var entertainmentAnalyticsService = new EntertainmentAnalyticsService();
 
 // server/modules/admin/analytics.routes.ts
 init_logger();
-var analyticsRouter = Router21();
+var analyticsRouter = Router24();
 var verifyAnalyticsAccess = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -23940,9 +27739,9 @@ analyticsRouter.get("/export/csv", async (req, res) => {
 });
 
 // server/modules/admin/sync.routes.ts
-import { Router as Router22 } from "express";
-var syncPublicRouter = Router22();
-var syncAdminRouter = Router22();
+import { Router as Router25 } from "express";
+var syncPublicRouter = Router25();
+var syncAdminRouter = Router25();
 var verifyAdminAccess6 = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -24198,16 +27997,16 @@ syncAdminRouter.post("/broadcast", async (req, res, next) => {
 init_database();
 
 // server/modules/proposals/proposals.routes.ts
-import { Router as Router23 } from "express";
-import fs14 from "fs";
-import path14 from "path";
-var router16 = Router23();
-var PROPOSALS_DATA_FILE = path14.join(process.cwd(), "server", "config", "proposals_store.json");
+import { Router as Router26 } from "express";
+import fs20 from "fs";
+import path20 from "path";
+var router18 = Router26();
+var PROPOSALS_DATA_FILE = path20.join(process.cwd(), "server", "config", "proposals_store.json");
 var proposalSeq = 100;
 function readProposals() {
   try {
-    if (fs14.existsSync(PROPOSALS_DATA_FILE)) {
-      const data = fs14.readFileSync(PROPOSALS_DATA_FILE, "utf-8");
+    if (fs20.existsSync(PROPOSALS_DATA_FILE)) {
+      const data = fs20.readFileSync(PROPOSALS_DATA_FILE, "utf-8");
       return JSON.parse(data);
     }
   } catch (err) {
@@ -24217,11 +28016,11 @@ function readProposals() {
 }
 function writeProposals(list) {
   try {
-    const dir = path14.dirname(PROPOSALS_DATA_FILE);
-    if (!fs14.existsSync(dir)) {
-      fs14.mkdirSync(dir, { recursive: true });
+    const dir = path20.dirname(PROPOSALS_DATA_FILE);
+    if (!fs20.existsSync(dir)) {
+      fs20.mkdirSync(dir, { recursive: true });
     }
-    fs14.writeFileSync(PROPOSALS_DATA_FILE, JSON.stringify(list, null, 2), "utf-8");
+    fs20.writeFileSync(PROPOSALS_DATA_FILE, JSON.stringify(list, null, 2), "utf-8");
   } catch (err) {
     console.error("Could not write proposals data file:", err);
   }
@@ -24257,7 +28056,7 @@ function sanitizeProposalForCustomer(proposal) {
     quoteStatus: proposal.quotation ? proposal.quotation.status : "Pending Quote"
   };
 }
-router16.post("/proposals", (req, res) => {
+router18.post("/proposals", (req, res) => {
   try {
     const body = req.body || {};
     const isMovieProduction = body.category === "MOVIE_PRODUCTION" || body.proposalType === "MOVIE_PRODUCTION" || body.serviceType === "Film Production" || Boolean(body.genre) || Boolean(body.productionType);
@@ -24403,7 +28202,7 @@ router16.post("/proposals", (req, res) => {
     return res.status(500).json({ success: false, message: err.message || "Failed to submit proposal." });
   }
 });
-router16.get("/proposals/my", (req, res) => {
+router18.get("/proposals/my", (req, res) => {
   try {
     const { email } = req.query;
     let list = inMemoryProposals2;
@@ -24421,7 +28220,7 @@ router16.get("/proposals/my", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.get("/proposals/:id", (req, res) => {
+router18.get("/proposals/:id", (req, res) => {
   try {
     const { id } = req.params;
     const { customerId } = req.query;
@@ -24440,7 +28239,7 @@ router16.get("/proposals/:id", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.get("/admin/proposals", (req, res) => {
+router18.get("/admin/proposals", (req, res) => {
   try {
     const { status, service, category, city, search, sortBy = "createdAt", sortOrder = "desc", page = "1", limit = "100" } = req.query;
     let filtered = [...inMemoryProposals2];
@@ -24506,7 +28305,7 @@ router16.get("/admin/proposals", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.get("/admin/proposals/:id", (req, res) => {
+router18.get("/admin/proposals/:id", (req, res) => {
   try {
     const { id } = req.params;
     const proposal = inMemoryProposals2.find((p) => p.proposalId === id || p.id === id);
@@ -24518,7 +28317,7 @@ router16.get("/admin/proposals/:id", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.patch("/admin/proposals/:id/status", (req, res) => {
+router18.patch("/admin/proposals/:id/status", (req, res) => {
   try {
     const { id } = req.params;
     let { status, adminName = "Super Admin", details = "" } = req.body;
@@ -24569,7 +28368,7 @@ router16.patch("/admin/proposals/:id/status", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.patch("/admin/proposals/:id/assign", (req, res) => {
+router18.patch("/admin/proposals/:id/assign", (req, res) => {
   try {
     const { id } = req.params;
     const { assignedTo, adminName = "Super Admin" } = req.body;
@@ -24597,7 +28396,7 @@ router16.patch("/admin/proposals/:id/assign", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-router16.post("/admin/proposals/:id/notes", (req, res) => {
+router18.post("/admin/proposals/:id/notes", (req, res) => {
   try {
     const { id } = req.params;
     const noteText = (req.body.note || req.body.text || "").trim();
@@ -24630,11 +28429,11 @@ router16.post("/admin/proposals/:id/notes", (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 });
-var proposals_routes_default = router16;
+var proposals_routes_default = router18;
 
 // server/modules/pricing/pricing.routes.ts
-import { Router as Router24 } from "express";
-var router17 = Router24();
+import { Router as Router27 } from "express";
+var router19 = Router27();
 var verifyAdminAccess7 = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -24651,7 +28450,7 @@ var verifyAdminAccess7 = (req, res, next) => {
     return authorize("SUPER_ADMIN", "ADMIN")(req, res, next);
   });
 };
-router17.get("/config", async (req, res, next) => {
+router19.get("/config", async (req, res, next) => {
   try {
     const config = await centralizedPricingService.getConfig();
     return res.json({
@@ -24665,7 +28464,7 @@ router17.get("/config", async (req, res, next) => {
     next(error);
   }
 });
-router17.post("/calculate", async (req, res, next) => {
+router19.post("/calculate", async (req, res, next) => {
   try {
     const { itemType, tickets, ticketPrice, quantity, couponCode, cineCoinsToRedeem, musicianDonation, otherCharges, paymentMethod } = req.body;
     const breakdown = centralizedPricingService.calculatePricing({
@@ -24689,7 +28488,7 @@ router17.post("/calculate", async (req, res, next) => {
     next(error);
   }
 });
-router17.get("/calculate", async (req, res, next) => {
+router19.get("/calculate", async (req, res, next) => {
   try {
     const itemType = req.query.itemType === "EVENT" ? "EVENT" : "MOVIE";
     const ticketPrice = Number(req.query.ticketPrice || 150);
@@ -24710,7 +28509,7 @@ router17.get("/calculate", async (req, res, next) => {
     next(error);
   }
 });
-router17.post("/validate", async (req, res, next) => {
+router19.post("/validate", async (req, res, next) => {
   try {
     const { claimedAmount, ...calculationParams } = req.body;
     if (claimedAmount === void 0 || isNaN(Number(claimedAmount))) {
@@ -24732,7 +28531,7 @@ router17.post("/validate", async (req, res, next) => {
     next(error);
   }
 });
-router17.get("/booking-snapshot/:bookingId", async (req, res, next) => {
+router19.get("/booking-snapshot/:bookingId", async (req, res, next) => {
   try {
     const { bookingId } = req.params;
     const snapshot = await centralizedPricingService.getBookingSnapshot(bookingId);
@@ -24751,7 +28550,7 @@ router17.get("/booking-snapshot/:bookingId", async (req, res, next) => {
     next(error);
   }
 });
-router17.put("/config", verifyAdminAccess7, async (req, res, next) => {
+router19.put("/config", verifyAdminAccess7, async (req, res, next) => {
   try {
     const actorEmail = req.user?.email || "Super Admin";
     const updated = await centralizedPricingService.updateConfig(req.body, actorEmail, {
@@ -24769,7 +28568,7 @@ router17.put("/config", verifyAdminAccess7, async (req, res, next) => {
     next(error);
   }
 });
-router17.post("/slabs", verifyAdminAccess7, async (req, res, next) => {
+router19.post("/slabs", verifyAdminAccess7, async (req, res, next) => {
   try {
     const actorEmail = req.user?.email || "Super Admin";
     const updated = await centralizedPricingService.addSlab(req.body, actorEmail);
@@ -24782,7 +28581,7 @@ router17.post("/slabs", verifyAdminAccess7, async (req, res, next) => {
     next(error);
   }
 });
-router17.put("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
+router19.put("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -24796,7 +28595,7 @@ router17.put("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
     next(error);
   }
 });
-router17.delete("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
+router19.delete("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
   try {
     const { id } = req.params;
     const actorEmail = req.user?.email || "Super Admin";
@@ -24810,7 +28609,7 @@ router17.delete("/slabs/:id", verifyAdminAccess7, async (req, res, next) => {
     next(error);
   }
 });
-router17.get("/audit-logs", verifyAdminAccess7, async (req, res, next) => {
+router19.get("/audit-logs", verifyAdminAccess7, async (req, res, next) => {
   try {
     const logs = await centralizedPricingService.getAuditLogs();
     return res.json({
@@ -24821,19 +28620,19 @@ router17.get("/audit-logs", verifyAdminAccess7, async (req, res, next) => {
     next(error);
   }
 });
-var pricing_routes_default = router17;
+var pricing_routes_default = router19;
 
 // server/modules/feedback/feedback.routes.ts
-import { Router as Router25 } from "express";
+import { Router as Router28 } from "express";
 
 // server/services/feedback.service.ts
 init_database();
 init_logger();
-import fs15 from "fs";
-import path15 from "path";
-import crypto5 from "crypto";
-var STORAGE_FILE = path15.join(process.cwd(), "server/config/user_feedback.json");
-var TMP_STORAGE_FILE = path15.join("/tmp", "user_feedback.json");
+import fs21 from "fs";
+import path21 from "path";
+import crypto9 from "crypto";
+var STORAGE_FILE = path21.join(process.cwd(), "server/config/user_feedback.json");
+var TMP_STORAGE_FILE = path21.join("/tmp", "user_feedback.json");
 var SEED_FEEDBACKS = [
   {
     id: "fb-seed-001",
@@ -24925,8 +28724,8 @@ var FeedbackService = class _FeedbackService {
   }
   loadFromStorage() {
     try {
-      if (fs15.existsSync(TMP_STORAGE_FILE)) {
-        const raw = fs15.readFileSync(TMP_STORAGE_FILE, "utf-8");
+      if (fs21.existsSync(TMP_STORAGE_FILE)) {
+        const raw = fs21.readFileSync(TMP_STORAGE_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           this.feedbacks = parsed;
@@ -24934,8 +28733,8 @@ var FeedbackService = class _FeedbackService {
           return;
         }
       }
-      if (fs15.existsSync(STORAGE_FILE)) {
-        const raw = fs15.readFileSync(STORAGE_FILE, "utf-8");
+      if (fs21.existsSync(STORAGE_FILE)) {
+        const raw = fs21.readFileSync(STORAGE_FILE, "utf-8");
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           this.feedbacks = parsed;
@@ -24954,13 +28753,13 @@ var FeedbackService = class _FeedbackService {
     try {
       const payload = JSON.stringify(this.feedbacks, null, 2);
       try {
-        const dir = path15.dirname(STORAGE_FILE);
-        if (!fs15.existsSync(dir)) fs15.mkdirSync(dir, { recursive: true });
-        fs15.writeFileSync(STORAGE_FILE, payload, "utf-8");
+        const dir = path21.dirname(STORAGE_FILE);
+        if (!fs21.existsSync(dir)) fs21.mkdirSync(dir, { recursive: true });
+        fs21.writeFileSync(STORAGE_FILE, payload, "utf-8");
       } catch (e) {
       }
       try {
-        fs15.writeFileSync(TMP_STORAGE_FILE, payload, "utf-8");
+        fs21.writeFileSync(TMP_STORAGE_FILE, payload, "utf-8");
       } catch (e) {
       }
     } catch (err) {
@@ -25011,7 +28810,7 @@ var FeedbackService = class _FeedbackService {
     const bookingTypeStr = String(input.bookingType || "MOVIE").toUpperCase();
     const bookingType = bookingTypeStr === "EVENT" ? "EVENT" : "MOVIE";
     const comment = String(input.comment || "").trim();
-    const id = `fb-${Date.now().toString(36)}-${crypto5.randomBytes(4).toString("hex")}`;
+    const id = `fb-${Date.now().toString(36)}-${crypto9.randomBytes(4).toString("hex")}`;
     const createdAt = (/* @__PURE__ */ new Date()).toISOString();
     const newFeedback = {
       id,
@@ -25176,8 +28975,8 @@ var feedbackService = new FeedbackService();
 
 // server/modules/feedback/feedback.routes.ts
 init_logger();
-var router18 = Router25();
-router18.post("/", async (req, res) => {
+var router20 = Router28();
+router20.post("/", async (req, res) => {
   try {
     const { rating, comment, bookingId, bookingType, userEmail, userName, title, userId } = req.body;
     if (rating === void 0 || rating === null) {
@@ -25225,7 +29024,7 @@ router18.post("/", async (req, res) => {
     });
   }
 });
-router18.get("/", async (req, res) => {
+router20.get("/", async (req, res) => {
   try {
     const { rating, bookingType, search, page, limit } = req.query;
     const result = await feedbackService.getFeedbacks({
@@ -25247,7 +29046,7 @@ router18.get("/", async (req, res) => {
     });
   }
 });
-router18.get("/stats", async (_req, res) => {
+router20.get("/stats", async (_req, res) => {
   try {
     const stats = await feedbackService.getFeedbackStats();
     res.json({
@@ -25262,7 +29061,7 @@ router18.get("/stats", async (_req, res) => {
     });
   }
 });
-router18.delete("/:id", async (req, res) => {
+router20.delete("/:id", async (req, res) => {
   try {
     const { id } = req.params;
     await feedbackService.deleteFeedback(id);
@@ -25278,10 +29077,10 @@ router18.delete("/:id", async (req, res) => {
     });
   }
 });
-var feedback_routes_default = router18;
+var feedback_routes_default = router20;
 
 // server/modules/ai/concierge.routes.ts
-import { Router as Router26 } from "express";
+import { Router as Router29 } from "express";
 
 // server/modules/ai/concierge.service.ts
 var CINEVENUE_SYSTEM_INSTRUCTION = `You are the premium CineVenue VIP Event & Experience Concierge Assistant. 
@@ -25407,12 +29206,554 @@ async function handleConciergeRequest(req, res) {
 }
 
 // server/modules/ai/concierge.routes.ts
-var router19 = Router26();
-router19.post(["/", "/concierge"], handleConciergeRequest);
-var concierge_routes_default = router19;
+var router21 = Router29();
+router21.post(["/", "/concierge"], handleConciergeRequest);
+var concierge_routes_default = router21;
+
+// server/modules/partners/partners.routes.ts
+import { Router as Router30 } from "express";
+import fs22 from "fs";
+import path22 from "path";
+import crypto10 from "crypto";
+import bcrypt5 from "bcryptjs";
+init_database();
+init_env();
+init_logger();
+var router22 = Router30();
+var DATA_DIR6 = path22.resolve(process.cwd(), "server/data");
+var PARTNERS_FILE = path22.join(DATA_DIR6, "partners_registry.json");
+var DEFAULT_PARTNERS = [
+  {
+    id: "PARTNER-THEATRE-001",
+    businessName: "CineVenue Gold Multiplexes Pvt Ltd",
+    ownerName: "Vikramaditya Rao",
+    category: "THEATRE_PARTNER",
+    status: "APPROVED",
+    mobile: "+91 98765 43210",
+    email: "vikram.rao@cinevenuegold.com",
+    businessAddress: "Plot 42, Cinema District, Horizon Towers",
+    city: "Pune",
+    state: "Maharashtra",
+    pinCode: "411045",
+    gstNumber: "27AABCC1234H1Z5",
+    panNumber: "AABCC1234H",
+    activeLocationId: "th_2"
+  },
+  {
+    id: "PARTNER-AMARNATH-001",
+    businessName: "AMB Cinemas Gachibowli",
+    ownerName: "Amarnath G",
+    category: "THEATRE_PARTNER",
+    status: "APPROVED",
+    mobile: "9491336996",
+    email: "amarnathgattem@gmail.com",
+    businessAddress: "Gachibowli Main Road, Financial District",
+    city: "Hyderabad",
+    state: "Telangana",
+    pinCode: "500032",
+    activeLocationId: "th_2"
+  }
+];
+function loadPartners() {
+  try {
+    if (!fs22.existsSync(DATA_DIR6)) fs22.mkdirSync(DATA_DIR6, { recursive: true });
+    if (fs22.existsSync(PARTNERS_FILE)) {
+      const parsed = JSON.parse(fs22.readFileSync(PARTNERS_FILE, "utf-8"));
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (err) {
+    logger.warn(`[PartnersRouter] Error loading partners registry: ${err.message}`);
+  }
+  return [...DEFAULT_PARTNERS];
+}
+function savePartners(list) {
+  try {
+    if (!fs22.existsSync(DATA_DIR6)) fs22.mkdirSync(DATA_DIR6, { recursive: true });
+    fs22.writeFileSync(PARTNERS_FILE, JSON.stringify(list, null, 2), "utf-8");
+  } catch (err) {
+    logger.warn(`[PartnersRouter] Error persisting partners registry: ${err.message}`);
+  }
+}
+function signPartnerJwt(payload) {
+  const secret = env.JWT_ACCESS_SECRET || "cinevenue_dev_access_jwt_secret_key_991823";
+  const h = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const b = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1e3) + 86400 })).toString("base64url");
+  const s = crypto10.createHmac("sha256", secret).update(`${h}.${b}`).digest("base64url");
+  return `${h}.${b}.${s}`;
+}
+router22.get("/", async (_req, res) => {
+  const partners = loadPartners();
+  return res.json({ success: true, partners });
+});
+router22.post("/login", authRateLimiter, async (req, res) => {
+  try {
+    const identifier = String(req.body.identifier || req.body.email || req.body.mobile || "").trim();
+    const password = String(req.body.password || "").trim();
+    if (!identifier || !password) {
+      return res.status(400).json({ success: false, message: "Identifier and password are required." });
+    }
+    const configuredSuperAdminEmail = (process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com").toLowerCase();
+    if (identifier.toLowerCase() === configuredSuperAdminEmail) {
+      try {
+        const saLogin = await authService.login({ identifier: configuredSuperAdminEmail, password });
+        if (saLogin?.user && (saLogin.user.role === "SUPER_ADMIN" || saLogin.user.role === "ADMIN")) {
+          const mfa = await authService.issueAdminOtpChallenge(saLogin.user);
+          return res.json({
+            success: true,
+            role: "ADMIN",
+            status: "OTP_REQUIRED",
+            identifier: saLogin.user.email,
+            user: {
+              id: saLogin.user.id,
+              email: saLogin.user.email,
+              name: saLogin.user.name,
+              role: saLogin.user.role
+            },
+            ...mfa
+          });
+        }
+      } catch (err) {
+        return res.status(401).json({
+          success: false,
+          message: err?.message || "Invalid Super Admin credentials."
+        });
+      }
+    }
+    const phone10Check = identifier.replace(/\D/g, "").slice(-10);
+    const managerRec = TheatreManagersStore.findByIdentifier(identifier);
+    if (managerRec) {
+      if (managerRec.status === "PENDING_ACTIVATION") {
+        return res.status(403).json({
+          success: false,
+          code: "ACCOUNT_PENDING_ACTIVATION",
+          message: "Your manager account is pending activation. Please use your activation link to set your own password before logging in."
+        });
+      }
+      if (managerRec.status === "SUSPENDED" || managerRec.status === "DEACTIVATED") {
+        return res.status(403).json({
+          success: false,
+          code: "ACCOUNT_DISABLED",
+          message: `Your manager account has been ${managerRec.status.toLowerCase()}. Please contact your Super Admin or Theatre Owner.`
+        });
+      }
+    }
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: (managerRec?.email || identifier).toLowerCase() },
+          ...phone10Check.length === 10 ? [{ mobile: identifier }, { mobile: phone10Check }, { mobile: `+91${phone10Check}` }] : []
+        ]
+      }
+    }).catch(() => null);
+    if (dbUser) {
+      if (dbUser.isActive === false) {
+        return res.status(403).json({
+          success: false,
+          message: "This account has been deactivated."
+        });
+      }
+      try {
+        const loginRes = await authService.login({ identifier: dbUser.email || identifier, password });
+        const u = loginRes?.user;
+        if (u) {
+          if (u.role === "SUPER_ADMIN" || u.role === "ADMIN") {
+            const mfa = await authService.issueAdminOtpChallenge(u);
+            return res.json({
+              success: true,
+              role: "ADMIN",
+              status: "OTP_REQUIRED",
+              identifier: u.email,
+              user: {
+                id: u.id,
+                email: u.email,
+                name: u.name,
+                role: u.role
+              },
+              ...mfa
+            });
+          }
+          if (managerRec) {
+            const managerToken = signPartnerJwt({
+              userId: managerRec.userId || u.id,
+              managerId: managerRec.id,
+              email: managerRec.email,
+              name: managerRec.fullName,
+              role: managerRec.assignedRole || "THEATRE_MANAGER",
+              operationalRole: managerRec.assignedRole || "THEATRE_MANAGER",
+              theatreId: managerRec.theatreId,
+              employeeId: managerRec.employeeId,
+              assignedScreens: managerRec.assignedScreens || ["ALL"],
+              assignedCounter: managerRec.assignedCounter || null
+            });
+            managerRec.lastLoginAt = (/* @__PURE__ */ new Date()).toISOString();
+            managerRec.updatedAt = managerRec.lastLoginAt;
+            TheatreManagersStore.upsert(managerRec);
+            TheatreManagersStore.logActivity({
+              managerId: managerRec.id,
+              theatreId: managerRec.theatreId,
+              action: "MANAGER_LOGIN",
+              actor: managerRec.email,
+              details: `Logged into Partner Portal (${managerRec.assignedRole}, screens: [${(managerRec.assignedScreens || ["ALL"]).join(", ")}])`,
+              ip: req.ip
+            });
+            return res.json({
+              success: true,
+              status: "APPROVED",
+              role: managerRec.assignedRole,
+              user: {
+                ...u,
+                managerId: managerRec.id,
+                role: managerRec.assignedRole,
+                theatreId: managerRec.theatreId,
+                employeeId: managerRec.employeeId,
+                assignedScreens: managerRec.assignedScreens,
+                assignedCounter: managerRec.assignedCounter
+              },
+              partner: {
+                id: managerRec.id,
+                businessName: managerRec.theatreName || "Assigned CineVenue Theatre",
+                ownerName: managerRec.fullName,
+                category: "THEATRE_PARTNER",
+                status: "APPROVED",
+                mobile: managerRec.mobile,
+                email: managerRec.email,
+                role: managerRec.assignedRole,
+                employeeId: managerRec.employeeId,
+                assignedScreens: managerRec.assignedScreens,
+                assignedCounter: managerRec.assignedCounter,
+                activeLocationId: managerRec.theatreId
+              },
+              token: managerToken,
+              accessToken: managerToken
+            });
+          }
+          const partners2 = loadPartners();
+          const matchedPartner = partners2.find((p) => {
+            const pDigits = String(p.mobile || "").replace(/\D/g, "").slice(-10);
+            return String(p.email || "").toLowerCase() === String(u.email || "").toLowerCase() || phone10Check.length === 10 && pDigits === phone10Check;
+          }) || {
+            id: `PARTNER-${u.id}`,
+            businessName: u.name ? `${u.name} Cinemas` : "CineVenue Partner Theatre",
+            ownerName: u.name || "Theatre Partner",
+            category: "THEATRE_PARTNER",
+            status: "APPROVED",
+            mobile: u.mobile || identifier,
+            email: u.email,
+            city: "Hyderabad",
+            state: "Telangana",
+            activeLocationId: "th_2"
+          };
+          const partnerTheatreId = matchedPartner.activeLocationId || "th_2";
+          const partnerToken = signPartnerJwt({
+            userId: u.id,
+            email: u.email || matchedPartner.email,
+            name: u.name || matchedPartner.ownerName,
+            role: "THEATRE_OWNER",
+            operationalRole: "THEATRE_OWNER",
+            theatreId: partnerTheatreId,
+            assignedScreens: ["ALL"]
+          });
+          return res.json({
+            success: true,
+            status: matchedPartner.status || "APPROVED",
+            role: matchedPartner.category || "THEATRE_PARTNER",
+            partner: matchedPartner,
+            user: {
+              ...u,
+              role: "THEATRE_OWNER",
+              theatreId: partnerTheatreId,
+              assignedScreens: ["ALL"]
+            },
+            token: partnerToken,
+            accessToken: partnerToken
+          });
+        }
+      } catch {
+        return res.status(401).json({
+          success: false,
+          message: "Invalid credentials. Please verify your registered mobile number or email and password."
+        });
+      }
+    }
+    const partners = loadPartners();
+    const normId = identifier.toLowerCase();
+    const partner = partners.find((p) => {
+      const pDigits = String(p.mobile || "").replace(/\D/g, "").slice(-10);
+      return String(p.email || "").toLowerCase() === normId || String(p.id || "").toLowerCase() === normId || phone10Check.length === 10 && pDigits === phone10Check;
+    });
+    if (partner) {
+      const storedPass = partner.passwordHash || env.SUPER_ADMIN_PASSWORD;
+      if (storedPass && password === storedPass) {
+        const token = signPartnerJwt({
+          userId: partner.id,
+          email: partner.email,
+          role: "THEATRE_OWNER",
+          theatreId: partner.activeLocationId || "th_2"
+        });
+        return res.json({
+          success: partner.status === "APPROVED",
+          status: partner.status,
+          role: partner.category || "THEATRE_PARTNER",
+          partner,
+          token,
+          accessToken: token
+        });
+      }
+    }
+    return res.status(401).json({
+      success: false,
+      message: "Invalid credentials. Please verify your registered mobile number or email and password."
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message || "Authentication failed." });
+  }
+});
+router22.post("/verify-admin-otp", authRateLimiter, async (req, res) => {
+  try {
+    const challengeToken = String(req.body?.challengeToken || "");
+    const otp = String(req.body?.otp || "").trim();
+    const result = await authService.verifyAdminOtpChallenge(challengeToken, otp);
+    return res.json({
+      success: true,
+      role: "ADMIN",
+      status: "APPROVED",
+      user: result.user,
+      token: result.tokens.accessToken,
+      accessToken: result.tokens.accessToken,
+      message: "Super Admin OTP verified successfully."
+    });
+  } catch (err) {
+    return res.status(err?.statusCode || 401).json({
+      success: false,
+      message: err?.message || "Invalid or expired Admin verification OTP."
+    });
+  }
+});
+router22.post("/resend-admin-otp", authRateLimiter, async (req, res) => {
+  try {
+    const challengeToken = String(req.body?.challengeToken || "");
+    const result = await authService.resendAdminOtpChallenge(challengeToken);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({
+      success: false,
+      message: err?.message || "Unable to resend Admin OTP."
+    });
+  }
+});
+router22.post("/forgot-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const identifier = String(req.body.identifier || req.body.email || req.body.mobile || "").trim();
+    if (!identifier) {
+      return res.status(400).json({ success: false, message: "Please provide your registered mobile number or email address." });
+    }
+    const result = await authService.requestPasswordReset(identifier);
+    return res.json({
+      success: true,
+      message: result.message || "A 6-digit recovery OTP has been dispatched.",
+      ...process.env.NODE_ENV !== "production" ? { otp: result.code || result.devCode, resetToken: result.code || result.devCode } : {},
+      destination: result.destination,
+      channel: result.channel
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router22.post("/reset-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const identifier = String(req.body.identifier || "").trim();
+    const token = String(req.body.otp || req.body.token || req.body.resetToken || "").trim();
+    const newPassword = String(req.body.newPassword || "").trim();
+    if (!token || !newPassword) {
+      return res.status(400).json({ success: false, message: "OTP code and new password are required." });
+    }
+    const result = await authService.resetPassword(token, newPassword, identifier);
+    return res.json({
+      success: true,
+      message: result?.message || "Password reset successfully."
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router22.get("/activate-manager/verify", async (req, res) => {
+  const token = String(req.query.token || "").trim();
+  if (!token) {
+    return res.status(400).json({ success: false, message: "Activation token is required." });
+  }
+  const manager = TheatreManagersStore.findByActivationToken(token);
+  if (!manager) {
+    return res.status(404).json({ success: false, message: "Invalid or already consumed activation link." });
+  }
+  if (manager.activationExpiresAt && new Date(manager.activationExpiresAt).getTime() < Date.now()) {
+    return res.status(410).json({ success: false, message: "Activation token has expired. Ask Super Admin to reset access." });
+  }
+  return res.json({
+    success: true,
+    data: {
+      fullName: manager.fullName,
+      email: manager.email,
+      mobile: manager.mobile,
+      employeeId: manager.employeeId,
+      theatreId: manager.theatreId,
+      theatreName: manager.theatreName,
+      assignedRole: manager.assignedRole,
+      assignedScreens: manager.assignedScreens
+    }
+  });
+});
+router22.post("/activate-manager", authRateLimiter, async (req, res, next) => {
+  try {
+    const token = String(req.body?.token || req.body?.activationToken || "").trim();
+    const password = String(req.body?.password || "").trim();
+    const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : void 0;
+    if (!token || !password) {
+      return res.status(400).json({ success: false, message: "Activation token and new password are required." });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+    }
+    const manager = TheatreManagersStore.findByActivationToken(token);
+    if (!manager) {
+      return res.status(404).json({ success: false, message: "Invalid or already used activation token." });
+    }
+    if (email && manager.email.toLowerCase() !== email) {
+      return res.status(403).json({ success: false, message: "Activation token does not match supplied email address." });
+    }
+    if (manager.status === "SUSPENDED" || manager.status === "DEACTIVATED") {
+      return res.status(403).json({ success: false, message: `Account is currently ${manager.status.toLowerCase()}.` });
+    }
+    if (manager.activationExpiresAt && new Date(manager.activationExpiresAt).getTime() < Date.now()) {
+      return res.status(410).json({ success: false, message: "Activation link expired. Request access reset from Admin." });
+    }
+    const passwordHash = await bcrypt5.hash(password, 12);
+    if (manager.userId) {
+      await prisma.user.update({
+        where: { id: manager.userId },
+        data: {
+          passwordHash,
+          isVerified: true,
+          isActive: true
+        }
+      });
+    } else {
+      await prisma.user.create({
+        data: {
+          email: manager.email,
+          mobile: manager.mobile,
+          name: manager.fullName,
+          passwordHash,
+          role: "THEATRE_ADMIN",
+          isVerified: true,
+          isActive: true
+        }
+      });
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    manager.status = "ACTIVE";
+    manager.activationTokenHash = null;
+    manager.activationExpiresAt = null;
+    manager.activatedAt = now;
+    manager.updatedAt = now;
+    TheatreManagersStore.upsert(manager);
+    TheatreManagersStore.logActivity({
+      managerId: manager.id,
+      theatreId: manager.theatreId,
+      action: "MANAGER_ACTIVATED",
+      actor: manager.email,
+      details: `Manager activated account and configured personal password`,
+      ip: req.ip
+    });
+    const accessToken = signPartnerJwt({
+      userId: manager.userId || manager.id,
+      managerId: manager.id,
+      email: manager.email,
+      name: manager.fullName,
+      role: manager.assignedRole,
+      operationalRole: manager.assignedRole,
+      theatreId: manager.theatreId,
+      employeeId: manager.employeeId,
+      assignedScreens: manager.assignedScreens,
+      assignedCounter: manager.assignedCounter || null
+    });
+    return res.json({
+      success: true,
+      message: "Manager account activated successfully. You can now access your assigned theatre dashboard.",
+      token: accessToken,
+      accessToken,
+      role: manager.assignedRole,
+      partner: {
+        id: manager.id,
+        businessName: manager.theatreName || "Assigned CineVenue Theatre",
+        ownerName: manager.fullName,
+        category: "THEATRE_PARTNER",
+        status: "APPROVED",
+        mobile: manager.mobile,
+        email: manager.email,
+        role: manager.assignedRole,
+        employeeId: manager.employeeId,
+        assignedScreens: manager.assignedScreens,
+        assignedCounter: manager.assignedCounter,
+        activeLocationId: manager.theatreId
+      },
+      data: {
+        manager: TheatreManagersStore.sanitizeForResponse(manager),
+        token: accessToken
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+router22.post("/register", async (req, res) => {
+  const list = loadPartners();
+  const payload = req.body || {};
+  const id = payload.id || `PARTNER-${Date.now()}`;
+  const entry = {
+    ...payload,
+    id,
+    status: payload.status || "PENDING",
+    appliedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  list.unshift(entry);
+  savePartners(list);
+  return res.status(201).json({ success: true, partner: entry });
+});
+router22.post("/:partnerId/resubmit", async (req, res) => {
+  const { partnerId } = req.params;
+  const list = loadPartners();
+  const idx = list.findIndex((p) => p.id === partnerId);
+  if (idx >= 0) {
+    list[idx] = {
+      ...list[idx],
+      status: "UNDER_REVIEW",
+      resubmissionNotes: req.body?.notes,
+      documents: req.body?.documents || list[idx].documents
+    };
+    savePartners(list);
+    return res.json({ success: true, partner: list[idx] });
+  }
+  return res.status(404).json({ success: false, message: "Partner not found" });
+});
+router22.patch("/:partnerId/status", async (req, res) => {
+  const { partnerId } = req.params;
+  const list = loadPartners();
+  const idx = list.findIndex((p) => p.id === partnerId);
+  if (idx >= 0) {
+    list[idx] = {
+      ...list[idx],
+      status: req.body?.status || list[idx].status,
+      rejectionReason: req.body?.reason
+    };
+    savePartners(list);
+    return res.json({ success: true, partner: list[idx] });
+  }
+  return res.status(404).json({ success: false, message: "Partner not found" });
+});
+var partners_routes_default = router22;
 
 // server/routes.ts
-var router20 = Router27();
+var router23 = Router31();
 var verifyAdminAccess8 = (req, res, next) => {
   const passcode = req.headers["x-admin-passcode"];
   if (isValidAdminPasscode(passcode)) {
@@ -25429,7 +29770,7 @@ var verifyAdminAccess8 = (req, res, next) => {
     return authorize("SUPER_ADMIN", "ADMIN")(req, res, next);
   });
 };
-router20.get("/health", (req, res) => {
+router23.get("/health", (req, res) => {
   res.json({
     status: "ok",
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -25437,7 +29778,7 @@ router20.get("/health", (req, res) => {
     version: "2.0.0"
   });
 });
-router20.get("/ready", async (req, res) => {
+router23.get("/ready", async (req, res) => {
   const dbOk = await checkDatabaseConnection();
   const redisOk = await redis.isHealthy();
   const isReady = dbOk && redisOk;
@@ -25449,39 +29790,44 @@ router20.get("/ready", async (req, res) => {
     }
   });
 });
-router20.use("/auth", authRateLimiter, auth_routes_default);
-router20.use("/movies", movie_routes_default);
-router20.use("/theatres", theatreManagerOperationsRouter);
-router20.use("/theatres", theatre_routes_default);
-router20.use("/shows", show_routes_default);
-router20.use("/bookings", booking_routes_default);
-router20.use("/movie-fees", movieFee_routes_default);
-router20.use("/pricing", pricing_routes_default);
-router20.use("/admin/pricing", pricing_routes_default);
-router20.use("/feedback", feedback_routes_default);
-router20.use("/admin/feedback", feedback_routes_default);
-router20.use("/payments", payment_routes_default);
-router20.use("/cinecoins", cinecoins_routes_default);
-router20.use("/events", event_routes_default);
-router20.use("/tickets", ticket_routes_default);
-router20.use("/notifications", notification_routes_default);
-router20.use("/marketplace", marketplace_routes_default);
-router20.use("/film-production", filmProduction_routes_default);
-router20.use("/marketplace", filmProduction_routes_default);
-router20.use("/advertising", advertisingPublicRouter);
-router20.use("/admin/advertising", adminAdvertisingRouter);
-router20.use("/admin", admin_routes_default);
-router20.use("/admin", entryLogsRouter);
-router20.use("/admin/fraud-trust", fraudTrustRouter);
-router20.use("/admin/analytics", analyticsRouter);
-router20.use("/admin/sync", syncAdminRouter);
-router20.use("/sync", syncPublicRouter);
-router20.use("/", employee_routes_default);
-router20.use("/", pos_routes_default);
-router20.use("/", proposals_routes_default);
-router20.use("/gemini", concierge_routes_default);
-router20.use("/concierge", concierge_routes_default);
-router20.post(["/create-order", "/razorpay/create-order", "/payments/razorpay/create-order", "/payments/create-order"], paymentInitRateLimiter, async (req, res, next) => {
+router23.use("/auth", authRateLimiter, auth_routes_default);
+router23.use("/partners", partners_routes_default);
+router23.use("/movies", movie_routes_default);
+router23.use("/theatres", theatreManagerOperationsRouter);
+router23.use("/theatres", theatreSecurityCodeRouter);
+router23.use("/theatres", theatreAdvancedOps_routes_default);
+router23.use("/theatres", theatre_routes_default);
+router23.use("/shows", show_routes_default);
+router23.use("/bookings", booking_routes_default);
+router23.use("/movie-fees", movieFee_routes_default);
+router23.use("/pricing", pricing_routes_default);
+router23.use("/admin/pricing", pricing_routes_default);
+router23.use("/feedback", feedback_routes_default);
+router23.use("/admin/feedback", feedback_routes_default);
+router23.use("/payments", payment_routes_default);
+router23.use("/cinecoins", cinecoins_routes_default);
+router23.use("/events", event_routes_default);
+router23.use("/tickets", ticket_routes_default);
+router23.use("/notifications", notification_routes_default);
+router23.use("/marketplace", marketplace_routes_default);
+router23.use("/film-production", filmProduction_routes_default);
+router23.use("/marketplace", filmProduction_routes_default);
+router23.use("/advertising", advertisingPublicRouter);
+router23.use("/admin/advertising", adminAdvertisingRouter);
+router23.use("/admin/theatre-managers", adminTheatreManagers_routes_default);
+router23.use("/admin/security-codes", adminSecurityCodeRouter);
+router23.use("/admin", admin_routes_default);
+router23.use("/admin", entryLogsRouter);
+router23.use("/admin/fraud-trust", fraudTrustRouter);
+router23.use("/admin/analytics", analyticsRouter);
+router23.use("/admin/sync", syncAdminRouter);
+router23.use("/sync", syncPublicRouter);
+router23.use("/", employee_routes_default);
+router23.use("/", pos_routes_default);
+router23.use("/", proposals_routes_default);
+router23.use("/gemini", concierge_routes_default);
+router23.use("/concierge", concierge_routes_default);
+router23.post(["/create-order", "/razorpay/create-order", "/payments/razorpay/create-order", "/payments/create-order"], paymentInitRateLimiter, async (req, res, next) => {
   try {
     const { amount, currency = "INR", receipt, notes } = req.body;
     if (!amount || Number(amount) < 100) {
@@ -25513,7 +29859,7 @@ router20.post(["/create-order", "/razorpay/create-order", "/payments/razorpay/cr
     });
   }
 });
-router20.post(["/verify-payment", "/razorpay/verify-payment", "/payments/razorpay/verify-payment", "/payments/verify-payment"], async (req, res, next) => {
+router23.post(["/verify-payment", "/razorpay/verify-payment", "/payments/razorpay/verify-payment", "/payments/verify-payment"], async (req, res, next) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, order_id, payment_id, signature } = req.body;
     const rzpOrderId = razorpay_order_id || order_id;
@@ -25551,7 +29897,7 @@ router20.post(["/verify-payment", "/razorpay/verify-payment", "/payments/razorpa
     });
   }
 });
-router20.get(["/public/platform-config", "/public/maintenance-status"], async (req, res, next) => {
+router23.get(["/public/platform-config", "/public/maintenance-status"], async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -25614,11 +29960,11 @@ async function getPlatformConfig() {
   } catch (dbErr) {
   }
   try {
-    const fs17 = await import("fs");
-    const path17 = await import("path");
-    const configPath = path17.resolve(process.cwd(), "platform_config.json");
-    if (fs17.existsSync(configPath)) {
-      return JSON.parse(fs17.readFileSync(configPath, "utf-8"));
+    const fs24 = await import("fs");
+    const path24 = await import("path");
+    const configPath = path24.resolve(process.cwd(), "platform_config.json");
+    if (fs24.existsSync(configPath)) {
+      return JSON.parse(fs24.readFileSync(configPath, "utf-8"));
     }
   } catch (fileErr) {
   }
@@ -25637,14 +29983,14 @@ async function savePlatformConfig(config) {
     console.error("[savePlatformConfig] Failed to persist to database:", dbErr);
   }
   try {
-    const fs17 = await import("fs");
-    const path17 = await import("path");
-    const configPath = path17.resolve(process.cwd(), "platform_config.json");
-    fs17.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf-8");
+    const fs24 = await import("fs");
+    const path24 = await import("path");
+    const configPath = path24.resolve(process.cwd(), "platform_config.json");
+    fs24.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf-8");
   } catch (fileErr) {
   }
 }
-router20.get(["/admin/platform-config", "/public/event-highlights", "/public/platform-config"], async (req, res, next) => {
+router23.get(["/admin/platform-config", "/public/event-highlights", "/public/platform-config"], async (req, res, next) => {
   try {
     const currentConfig = await getPlatformConfig();
     return res.json({
@@ -25656,28 +30002,7 @@ router20.get(["/admin/platform-config", "/public/event-highlights", "/public/pla
     next(error);
   }
 });
-router20.post("/admin/platform-config", verifyAdminAccess8, async (req, res, next) => {
-  try {
-    const currentConfig = await getPlatformConfig();
-    const body = req.body || {};
-    if (body.trendingExperiences !== void 0) {
-      currentConfig.trendingExperiences = Array.isArray(body.trendingExperiences) ? body.trendingExperiences : [];
-    }
-    if (body.browseLiveCategories !== void 0) {
-      currentConfig.browseLiveCategories = Array.isArray(body.browseLiveCategories) ? body.browseLiveCategories : [];
-    }
-    await savePlatformConfig(currentConfig);
-    return res.json({
-      success: true,
-      message: "Highlights updated successfully.",
-      trendingExperiences: currentConfig.trendingExperiences || [],
-      browseLiveCategories: currentConfig.browseLiveCategories || []
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-router20.put("/admin/platform-config", verifyAdminAccess8, async (req, res, next) => {
+router23.post("/admin/platform-config", verifyAdminAccess8, async (req, res, next) => {
   try {
     const currentConfig = await getPlatformConfig();
     const body = req.body || {};
@@ -25698,7 +30023,28 @@ router20.put("/admin/platform-config", verifyAdminAccess8, async (req, res, next
     next(error);
   }
 });
-router20.get("/settings/app", async (req, res, next) => {
+router23.put("/admin/platform-config", verifyAdminAccess8, async (req, res, next) => {
+  try {
+    const currentConfig = await getPlatformConfig();
+    const body = req.body || {};
+    if (body.trendingExperiences !== void 0) {
+      currentConfig.trendingExperiences = Array.isArray(body.trendingExperiences) ? body.trendingExperiences : [];
+    }
+    if (body.browseLiveCategories !== void 0) {
+      currentConfig.browseLiveCategories = Array.isArray(body.browseLiveCategories) ? body.browseLiveCategories : [];
+    }
+    await savePlatformConfig(currentConfig);
+    return res.json({
+      success: true,
+      message: "Highlights updated successfully.",
+      trendingExperiences: currentConfig.trendingExperiences || [],
+      browseLiveCategories: currentConfig.browseLiveCategories || []
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+router23.get("/settings/app", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -25725,7 +30071,7 @@ router20.get("/settings/app", async (req, res, next) => {
     next(error);
   }
 });
-router20.get("/settings/subwebsite", async (req, res, next) => {
+router23.get("/settings/subwebsite", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -25756,7 +30102,7 @@ function normalizeSubsiteId(id) {
   if (clean.includes("website") || clean === "main" || clean === "global") return "website";
   return id;
 }
-router20.get("/system/maintenance-status", async (req, res, next) => {
+router23.get("/system/maintenance-status", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -25819,7 +30165,7 @@ router20.get("/system/maintenance-status", async (req, res, next) => {
     next(error);
   }
 });
-router20.get("/system/subsites/:subsiteId/maintenance", async (req, res, next) => {
+router23.get("/system/subsites/:subsiteId/maintenance", async (req, res, next) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0");
     res.setHeader("Pragma", "no-cache");
@@ -25857,7 +30203,7 @@ router20.get("/system/subsites/:subsiteId/maintenance", async (req, res, next) =
     next(error);
   }
 });
-var routes_default = router20;
+var routes_default = router23;
 
 // server/middleware/requestId.ts
 import { v4 as uuidv4 } from "uuid";
@@ -26387,8 +30733,8 @@ google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
 init_database();
 init_supabaseAdmin();
 init_maintenance();
-var CONFIG_FILE_PATH2 = path16.resolve(process.cwd(), "server/config/global_settings.json");
-var TMP_CONFIG_PATH2 = path16.resolve("/tmp", "cine_global_settings.json");
+var CONFIG_FILE_PATH2 = path23.resolve(process.cwd(), "server/config/global_settings.json");
+var TMP_CONFIG_PATH2 = path23.resolve("/tmp", "cine_global_settings.json");
 var globalServerlessState = {
   globalSubwebsiteEnabled: true,
   subwebsiteMaintenanceMessage: "CineVenue sub-websites are temporarily unavailable while undergoing scheduled maintenance.",
@@ -26411,8 +30757,8 @@ var globalServerlessState = {
 function syncServerlessStateFromDisk() {
   const readFromPath = (p) => {
     try {
-      if (fs16.existsSync(p)) {
-        const data = JSON.parse(fs16.readFileSync(p, "utf-8"));
+      if (fs23.existsSync(p)) {
+        const data = JSON.parse(fs23.readFileSync(p, "utf-8"));
         if (typeof data.globalSubwebsiteEnabled === "boolean") {
           globalServerlessState.globalSubwebsiteEnabled = data.globalSubwebsiteEnabled;
         }
@@ -26477,11 +30823,11 @@ function persistServerlessState(enabled, message) {
   }
   const payload = JSON.stringify(globalServerlessState, null, 2);
   try {
-    fs16.writeFileSync(CONFIG_FILE_PATH2, payload, "utf-8");
+    fs23.writeFileSync(CONFIG_FILE_PATH2, payload, "utf-8");
   } catch (e) {
   }
   try {
-    fs16.writeFileSync(TMP_CONFIG_PATH2, payload, "utf-8");
+    fs23.writeFileSync(TMP_CONFIG_PATH2, payload, "utf-8");
   } catch (e) {
   }
 }
@@ -26797,11 +31143,11 @@ async function handler(req, res) {
     globalServerlessState.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     const serialized = JSON.stringify(globalServerlessState, null, 2);
     try {
-      fs16.writeFileSync(CONFIG_FILE_PATH2, serialized, "utf-8");
+      fs23.writeFileSync(CONFIG_FILE_PATH2, serialized, "utf-8");
     } catch (e) {
     }
     try {
-      fs16.writeFileSync(TMP_CONFIG_PATH2, serialized, "utf-8");
+      fs23.writeFileSync(TMP_CONFIG_PATH2, serialized, "utf-8");
     } catch (e) {
     }
     try {
@@ -26930,8 +31276,8 @@ async function handler(req, res) {
       globalServerlessState.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       try {
         const serialized = JSON.stringify(globalServerlessState, null, 2);
-        fs16.writeFileSync(CONFIG_FILE_PATH2, serialized, "utf-8");
-        fs16.writeFileSync(TMP_CONFIG_PATH2, serialized, "utf-8");
+        fs23.writeFileSync(CONFIG_FILE_PATH2, serialized, "utf-8");
+        fs23.writeFileSync(TMP_CONFIG_PATH2, serialized, "utf-8");
       } catch (e) {
       }
       return res.status(200).json({
