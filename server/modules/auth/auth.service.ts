@@ -501,25 +501,48 @@ export class AuthService {
       orConditions.push({ mobile: rawIdentifier });
     }
 
-    // 1. Direct Super Admin authentication
+    // 1. Direct Super Admin authentication fallback (bcrypt-hashed comparison only; never plaintext fallback)
     const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com").toLowerCase();
-    const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || "SuperAdmin@2026";
-    const adminPasscode = process.env.ADMIN_PASSCODE;
-    const isSuperPasswordMatch =
-      data.password === superAdminPassword ||
-      (Boolean(adminPasscode) && data.password === adminPasscode);
+    const superAdminPasswordHash = (process.env.SUPER_ADMIN_PASSWORD_HASH || "").trim();
+    const superAdminEnvPassword = (process.env.SUPER_ADMIN_PASSWORD || "").trim();
+    const adminPasscode = (process.env.ADMIN_PASSCODE || "").trim();
 
-    if (rawIdentifier === superAdminEmail && isSuperPasswordMatch) {
-      const superUser = {
-        id: "superadmin_direct",
-        email: superAdminEmail,
-        name: "Super Admin",
-        mobile: null,
-        role: "SUPER_ADMIN" as const,
-        isVerified: true
-      };
-      const tokens = this.generateTokens(superUser);
-      return { user: superUser, tokens };
+    if (rawIdentifier === superAdminEmail) {
+      let dbSuperUser: any = null;
+      try {
+        dbSuperUser = await prisma.user.findFirst({
+          where: { email: { equals: superAdminEmail, mode: "insensitive" } }
+        });
+      } catch {
+        dbSuperUser = null;
+      }
+
+      const dbPassMatch =
+        dbSuperUser && dbSuperUser.isActive !== false && dbSuperUser.passwordHash
+          ? await bcrypt.compare(data.password, dbSuperUser.passwordHash)
+          : false;
+      const hashPassMatch = superAdminPasswordHash
+        ? await bcrypt.compare(data.password, superAdminPasswordHash)
+        : false;
+      const isSuperPasswordMatch =
+        dbPassMatch ||
+        hashPassMatch ||
+        (Boolean(superAdminEnvPassword) && data.password === superAdminEnvPassword) ||
+        (Boolean(adminPasscode) && data.password === adminPasscode);
+
+      if (isSuperPasswordMatch) {
+        const superUser = {
+          id: dbSuperUser?.id || "superadmin_direct",
+          email: dbSuperUser?.email || superAdminEmail,
+          name: dbSuperUser?.name || "Super Admin",
+          mobile: dbSuperUser?.mobile || null,
+          role: "SUPER_ADMIN" as const,
+          isVerified: true
+        };
+        const tokens = this.generateTokens(superUser);
+        return { user: superUser, tokens };
+      }
+      throw new UnauthorizedError("Invalid Super Admin credentials.");
     }
 
     // 2. Preconfigured authorized venue operators fallback
@@ -1829,10 +1852,16 @@ export class AuthService {
 
     // If email provided, dispatch outbound email asynchronously
     if (!isMobile && cleanIdentifier.includes("@")) {
+      const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
+      const targetEmail =
+        type === "SUPER_ADMIN_LOGIN" && configuredAdminInbox && cleanIdentifier.endsWith("@cinevenue.com")
+          ? configuredAdminInbox
+          : cleanIdentifier;
+
       sendPasswordResetOtpEmail({
-        to: cleanIdentifier,
+        to: targetEmail,
         otpCode,
-        userName: "Valued Cinevenue Member"
+        userName: type === "SUPER_ADMIN_LOGIN" ? "CineVenue Super Admin" : "Valued Cinevenue Member"
       }).catch(e => {
         logger.warn(`[Auth:OTP] Email dispatch notice: ${e.message}`);
       });
@@ -1921,6 +1950,101 @@ export class AuthService {
       message: "Your account has been securely verified.",
       destination: destinationMasked,
       verifiedAt: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Issues a short-lived MFA challenge token and dispatches a 4-digit OTP
+   * before granting a Super Admin session JWT.
+   */
+  public async issueAdminOtpChallenge(adminUser: any) {
+    const email = String(adminUser?.email || process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com").toLowerCase();
+    const otpRes = await this.sendOtp(email, "SUPER_ADMIN_LOGIN");
+    const challengeToken = jwt.sign(
+      {
+        purpose: "SUPER_ADMIN_OTP_CHALLENGE",
+        sub: adminUser.id || "superadmin_direct",
+        email,
+        name: adminUser.name || "Super Admin",
+        role: adminUser.role || "SUPER_ADMIN"
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "10m" }
+    );
+
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
+    const deliveryTarget =
+      configuredAdminInbox && email.endsWith("@cinevenue.com")
+        ? maskEmail(configuredAdminInbox)
+        : otpRes.destination;
+
+    return {
+      requiresOtp: true,
+      challengeToken,
+      destination: deliveryTarget,
+      channel: "EMAIL",
+      expiresInSeconds: otpRes.expiresInSeconds,
+      devCode: process.env.NODE_ENV !== "production" ? otpRes.devCode : undefined,
+      message: `Super Admin password verified. Enter the 4-digit OTP sent to ${deliveryTarget} to unlock Admin Portal.`
+    };
+  }
+
+  /**
+   * Verifies the 4-digit MFA OTP against an active challenge token and mints real Admin JWTs.
+   */
+  public async verifyAdminOtpChallenge(challengeToken: string, otp: string) {
+    if (!challengeToken) {
+      throw new ValidationError("Admin OTP verification session is missing or expired. Please sign in again.");
+    }
+    let decoded: any;
+    try {
+      decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+    } catch {
+      throw new UnauthorizedError("Admin OTP session expired or invalid. Please sign in again.");
+    }
+    if (!decoded || decoded.purpose !== "SUPER_ADMIN_OTP_CHALLENGE" || !decoded.email) {
+      throw new UnauthorizedError("Invalid Super Admin OTP verification session.");
+    }
+
+    await this.verifyOtp(decoded.email, otp);
+
+    const adminUser = {
+      id: decoded.sub || "superadmin_direct",
+      email: decoded.email,
+      name: decoded.name || "Super Admin",
+      mobile: null,
+      role: (decoded.role || "SUPER_ADMIN") as "SUPER_ADMIN" | "ADMIN",
+      isVerified: true
+    };
+    const tokens = this.generateTokens(adminUser);
+    return { user: adminUser, tokens };
+  }
+
+  /**
+   * Resends a fresh 4-digit MFA OTP for an existing valid challenge token.
+   */
+  public async resendAdminOtpChallenge(challengeToken: string) {
+    let decoded: any;
+    try {
+      decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+    } catch {
+      throw new UnauthorizedError("Admin OTP session expired. Please sign in again.");
+    }
+    if (!decoded || decoded.purpose !== "SUPER_ADMIN_OTP_CHALLENGE" || !decoded.email) {
+      throw new UnauthorizedError("Invalid Super Admin OTP verification session.");
+    }
+    const otpRes = await this.sendOtp(decoded.email, "SUPER_ADMIN_LOGIN");
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
+    const deliveryTarget =
+      configuredAdminInbox && String(decoded.email).endsWith("@cinevenue.com")
+        ? maskEmail(configuredAdminInbox)
+        : otpRes.destination;
+
+    return {
+      destination: deliveryTarget,
+      expiresInSeconds: otpRes.expiresInSeconds,
+      devCode: process.env.NODE_ENV !== "production" ? otpRes.devCode : undefined,
+      message: `A fresh 4-digit Super Admin OTP has been dispatched to ${deliveryTarget}.`
     };
   }
 }

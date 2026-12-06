@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAppSettings } from "../context/AppSettingsContext";
+import { TheatreManagersAndSecurityPanel } from "../components/admin/TheatreManagersAndSecurityPanel";
 import {
   LayoutDashboard,
   ShieldAlert,
@@ -1922,18 +1923,44 @@ export default function AdminLayout() {
             {/* 4. THEATRE APPROVAL & MANAGEMENT */}
             {activeTab === "theatres" && (
               <div className="space-y-6">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-xl md:text-2xl font-bold text-white tracking-wide">
-                      Multiplex & Screen Approvals
+                      Theatre Management &amp; Manager Governance
                     </h2>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Verify partner licensing coordinates, review facilities checkboxes, and approve multiplex listings
+                      Approve multiplexes, provision pre-created Theatre Manager accounts, and allocate shift Security Codes
                     </p>
+                  </div>
+                  <div className="flex gap-2 bg-[#121213] p-1 rounded-xl border border-white/10">
+                    {[
+                      { id: "approvals", label: "Theatre Approvals" },
+                      { id: "managers", label: "Theatre Managers" },
+                      { id: "security", label: "Security Codes" }
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setTheatreFilter(st.id === "approvals" ? "" : `__TAB__:${st.id}`)}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${
+                          (st.id === "approvals" && !theatreFilter.startsWith("__TAB__:")) ||
+                          theatreFilter === `__TAB__:${st.id}`
+                            ? "bg-gold text-black"
+                            : "text-text-secondary hover:text-white"
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                <div className="bg-[#121213] border border-white/5 p-6 rounded-2xl space-y-4 text-xs">
+                {theatreFilter === "__TAB__:managers" ? (
+                  <TheatreManagersAndSecurityPanel mode="managers" />
+                ) : theatreFilter === "__TAB__:security" ? (
+                  <TheatreManagersAndSecurityPanel mode="security" />
+                ) : (
+                  <div className="bg-[#121213] border border-white/5 p-6 rounded-2xl space-y-4 text-xs">
                   <div className="flex gap-4 items-center mb-2">
                     <Filter className="w-4 h-4 text-gold" />
                     <input
@@ -2061,7 +2088,8 @@ export default function AdminLayout() {
                       </tbody>
                     </table>
                   </div>
-                </div>
+                  </div>
+                )}
               </div>
             )}
 

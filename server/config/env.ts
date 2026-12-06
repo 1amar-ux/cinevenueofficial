@@ -20,6 +20,7 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
   ADMIN_PASSCODE: z.string().optional(),
   SUPER_ADMIN_PASSWORD: z.string().optional(),
+  SUPER_ADMIN_PASSWORD_HASH: z.string().optional(),
   SUPER_ADMIN_EMAIL: z.string().optional().default("superadmin@cinevenue.com"),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),

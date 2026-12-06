@@ -3,6 +3,9 @@ import authRoutes from "./modules/auth/auth.routes";
 import movieRoutes from "./modules/movies/movie.routes";
 import theatreRoutes from "./modules/theatres/theatre.routes";
 import { theatreManagerOperationsRouter } from "./modules/theatres/theatreManagerOperations.routes";
+import theatreAdvancedOpsRouter from "./modules/theatres/theatreAdvancedOps.routes";
+import { adminSecurityCodeRouter, theatreSecurityCodeRouter } from "./modules/theatres/securityCode.routes";
+import adminTheatreManagersRouter from "./modules/admin/adminTheatreManagers.routes";
 import showRoutes from "./modules/shows/show.routes";
 import bookingRoutes from "./modules/bookings/booking.routes";
 import movieFeeRoutes from "./modules/bookings/movieFee.routes";
@@ -30,6 +33,7 @@ import proposalsRouter from "./modules/proposals/proposals.routes";
 import pricingRouter from "./modules/pricing/pricing.routes";
 import feedbackRouter from "./modules/feedback/feedback.routes";
 import conciergeRoutes from "./modules/ai/concierge.routes";
+import partnerRoutes from "./modules/partners/partners.routes";
 import { authRateLimiter, paymentInitRateLimiter } from "./middleware/rateLimiter";
 
 const router = Router();
@@ -81,8 +85,11 @@ router.get("/ready", async (req, res) => {
 // 2. DOMAIN MODULE ROUTERS (/api/v1)
 // ==========================================
 router.use("/auth", authRateLimiter, authRoutes);
+router.use("/partners", partnerRoutes);
 router.use("/movies", movieRoutes);
 router.use("/theatres", theatreManagerOperationsRouter);
+router.use("/theatres", theatreSecurityCodeRouter);
+router.use("/theatres", theatreAdvancedOpsRouter);
 router.use("/theatres", theatreRoutes);
 router.use("/shows", showRoutes);
 router.use("/bookings", bookingRoutes);
@@ -101,6 +108,8 @@ router.use("/film-production", filmProductionRoutes);
 router.use("/marketplace", filmProductionRoutes);
 router.use("/advertising", advertisingPublicRouter);
 router.use("/admin/advertising", adminAdvertisingRouter);
+router.use("/admin/theatre-managers", adminTheatreManagersRouter);
+router.use("/admin/security-codes", adminSecurityCodeRouter);
 router.use("/admin", adminRoutes);
 router.use("/admin", entryLogsRouter);
 router.use("/admin/fraud-trust", fraudTrustRouter);

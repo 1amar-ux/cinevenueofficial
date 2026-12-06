@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { ForbiddenError, UnauthorizedError } from "../shared/errors";
 
-export type Role = "SUPER_ADMIN" | "ADMIN" | "THEATRE_ADMIN" | "THEATRE_MANAGER" | "EVENT_ORGANIZER" | "EVENT_MANAGER" | "FINANCE" | "MARKETING" | "STAFF" | "CUSTOMER" | string;
+export type Role = "SUPER_ADMIN" | "ADMIN" | "THEATRE_ADMIN" | "THEATRE_OWNER" | "THEATRE_MANAGER" | "SCREEN_MANAGER" | "EVENT_ORGANIZER" | "EVENT_MANAGER" | "FINANCE" | "MARKETING" | "STAFF" | "CUSTOMER" | string;
 
 export function authorize(...allowedRoles: (Role | Role[])[]) {
   const flatRoles = allowedRoles.flat();
@@ -89,4 +89,46 @@ export function preventManagerFinancials(req?: any, res?: any, next?: any): any 
   }
 
   return handler;
+}
+
+export function authorizeScreen(paramName: string = "screenId") {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return next(new UnauthorizedError("Authentication required before authorization"));
+    }
+
+    if (
+      req.user.role === "SUPER_ADMIN" ||
+      req.user.role === "ADMIN" ||
+      req.user.role === "THEATRE_ADMIN" ||
+      req.user.role === "THEATRE_OWNER"
+    ) {
+      return next();
+    }
+
+    if (
+      req.user.role === "SCREEN_MANAGER" ||
+      req.user.role === "THEATRE_MANAGER" ||
+      req.user.role === "ASSISTANT_MANAGER" ||
+      req.user.role === "FLOOR_SUPERVISOR" ||
+      req.user.role === "BOOKING_EXECUTIVE" ||
+      req.user.role === "CASHIER"
+    ) {
+      const targetScreenId = req.params[paramName] || req.body?.[paramName] || req.query[paramName];
+      const rawAssigned = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : [(req.user as any).screenId].filter(Boolean);
+
+      const hasAllAccess = rawAssigned.includes("ALL") || rawAssigned.length === 0;
+      if (!hasAllAccess && targetScreenId && !rawAssigned.includes(targetScreenId)) {
+        return next(
+          new ForbiddenError(
+            `Access denied. You are only authorized to manage screen(s) '${rawAssigned.join(", ")}', not screen '${targetScreenId}'.`
+          )
+        );
+      }
+    }
+
+    next();
+  };
 }

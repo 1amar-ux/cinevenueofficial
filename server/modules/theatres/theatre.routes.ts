@@ -2,8 +2,9 @@ import { Router, Request, Response, NextFunction } from "express";
 import { prisma } from "../../config/database";
 import { NotFoundError } from "../../shared/errors";
 import { authenticate } from "../../middleware/auth";
-import { authorize, authorizeTheatre, preventManagerFinancials } from "../../middleware/authorize";
+import { authorize, authorizeTheatre, authorizeScreen, preventManagerFinancials } from "../../middleware/authorize";
 import { theatreLayoutService } from "./theatreLayout.service";
+import { ScreenMetadataStore } from "./screenMetadata.store";
 
 const router = Router();
 
@@ -114,17 +115,28 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN"), async (req: Re
     });
 
     // Create default screens if requested
-    const numScreens = Math.max(1, Number(totalScreens) || 3);
+    const numScreens = Math.max(1, Number(totalScreens) || 1);
     for (let i = 1; i <= numScreens; i++) {
       try {
-        await prisma.screen.create({
+        const scr = await prisma.screen.create({
           data: {
             theatreId: theatre.id,
             name: `Screen ${i}`,
-            capacity: 150
+            capacity: 150,
+            status: "ACTIVE"
           }
         });
-      } catch {}
+        ScreenMetadataStore.set(scr.id, {
+          theatreId: theatre.id,
+          name: scr.name,
+          screenNumber: i,
+          screenType: "2D",
+          capacity: 150,
+          status: "ACTIVE"
+        });
+      } catch (err) {
+        console.error(`[theatre.routes] Error creating default Screen ${i}:`, err);
+      }
     }
 
     return res.status(201).json({
@@ -137,35 +149,204 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN"), async (req: Re
   }
 });
 
-// 4. Create Screen for Theatre
-router.post("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+// 4. Create Screen for Theatre (Dynamic Screen Creation)
+router.post("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId } = req.params;
-    const { name, capacity } = req.body;
+    const {
+      name,
+      screenNumber,
+      screenType,
+      soundSystem,
+      projection,
+      capacity,
+      facilities,
+      seatingConfig,
+      status,
+      managerId
+    } = req.body;
+
+    if (!name) {
+      return res.status(400).json({ success: false, message: "Screen name is required" });
+    }
+
+    let sNum = screenNumber ? Number(screenNumber) : undefined;
+    if (!sNum) {
+      const existingScreens = await prisma.screen.findMany({ where: { theatreId } }).catch(() => []);
+      sNum = (existingScreens?.length || 0) + 1;
+    }
+
+    const validStatus = status === "INACTIVE" || status === "MAINTENANCE" ? status : "ACTIVE";
+    const dbStatus = validStatus === "MAINTENANCE" ? "INACTIVE" : validStatus;
 
     const screen = await prisma.screen.create({
       data: {
         theatreId,
-        name,
-        capacity: Number(capacity) || 100
+        name: String(name).trim(),
+        capacity: Number(capacity) || 100,
+        status: dbStatus
       }
     });
+
+    ScreenMetadataStore.set(screen.id, {
+      theatreId,
+      name: screen.name,
+      screenNumber: sNum,
+      screenType: screenType || "Dolby Atmos",
+      soundSystem: soundSystem || "Dolby Atmos 7.1",
+      projection: projection || "4K Laser RGB",
+      capacity: Number(capacity) || 100,
+      facilities: facilities ? (Array.isArray(facilities) ? facilities : [facilities]) : ["Dolby Atmos", "4K Projection"],
+      seatingConfig: seatingConfig || null,
+      status: validStatus,
+      managerId: managerId || null
+    });
+
+    if (seatingConfig && typeof seatingConfig === "object") {
+      await theatreLayoutService.saveScreenSeatLayout(theatreId, screen.id, seatingConfig).catch(() => null);
+    }
+
+    const mergedScreen = ScreenMetadataStore.merge(screen);
 
     return res.status(201).json({
       success: true,
       message: "Screen created successfully",
-      data: { screen }
+      data: { screen: mergedScreen }
     });
   } catch (error) {
     next(error);
   }
 });
 
-// 4A. List Screens for Authorized Theatre
-router.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+// 4.0 Get Screen Statistics for Theatre
+router.get("/:theatreId/screens/stats", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId } = req.params;
-    const result = await theatreLayoutService.getTheatreScreens(theatreId);
+    const stats = await theatreLayoutService.getScreenStats(theatreId);
+    return res.json({
+      success: true,
+      data: { stats }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4.1 Update Screen for Theatre
+router.put("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const {
+      name,
+      screenNumber,
+      screenType,
+      soundSystem,
+      projection,
+      capacity,
+      facilities,
+      seatingConfig,
+      status,
+      managerId
+    } = req.body;
+
+    const existingScreen = await prisma.screen.findUnique({ where: { id: screenId } });
+    if (!existingScreen || existingScreen.theatreId !== theatreId) {
+      throw new NotFoundError("Screen", screenId);
+    }
+
+    const validStatus = status !== undefined ? (status === "INACTIVE" || status === "MAINTENANCE" ? status : "ACTIVE") : undefined;
+    const dbUpdateData: any = {};
+    if (name !== undefined) dbUpdateData.name = String(name).trim();
+    if (capacity !== undefined) dbUpdateData.capacity = Number(capacity);
+    if (validStatus !== undefined) dbUpdateData.status = validStatus === "MAINTENANCE" ? "INACTIVE" : validStatus;
+
+    let updatedScreen = existingScreen;
+    if (Object.keys(dbUpdateData).length > 0) {
+      updatedScreen = await prisma.screen.update({
+        where: { id: screenId },
+        data: dbUpdateData
+      }).catch(() => existingScreen);
+    }
+
+    const metaUpdate: any = {};
+    if (name !== undefined) metaUpdate.name = String(name).trim();
+    if (screenNumber !== undefined) metaUpdate.screenNumber = Number(screenNumber);
+    if (screenType !== undefined) metaUpdate.screenType = screenType;
+    if (soundSystem !== undefined) metaUpdate.soundSystem = soundSystem;
+    if (projection !== undefined) metaUpdate.projection = projection;
+    if (capacity !== undefined) metaUpdate.capacity = Number(capacity);
+    if (facilities !== undefined) metaUpdate.facilities = Array.isArray(facilities) ? facilities : [facilities];
+    if (seatingConfig !== undefined) metaUpdate.seatingConfig = seatingConfig;
+    if (validStatus !== undefined) metaUpdate.status = validStatus;
+    if (managerId !== undefined) metaUpdate.managerId = managerId;
+
+    ScreenMetadataStore.set(screenId, metaUpdate);
+
+    if (seatingConfig && typeof seatingConfig === "object") {
+      await theatreLayoutService.saveScreenSeatLayout(theatreId, screenId, seatingConfig).catch(() => null);
+    }
+
+    const mergedScreen = ScreenMetadataStore.merge(updatedScreen);
+
+    return res.json({
+      success: true,
+      message: "Screen updated successfully",
+      data: { screen: mergedScreen }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4.2 Delete / Retire Screen for Theatre
+router.delete("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId, screenId } = req.params;
+
+    const existingScreen = await prisma.screen.findUnique({ where: { id: screenId } });
+    if (!existingScreen || existingScreen.theatreId !== theatreId) {
+      throw new NotFoundError("Screen", screenId);
+    }
+
+    const activeShowsCount = await prisma.show.count({
+      where: { screenId, startTime: { gte: new Date() } }
+    });
+
+    if (activeShowsCount > 0) {
+      await prisma.screen.update({
+        where: { id: screenId },
+        data: { status: "INACTIVE" }
+      });
+      return res.json({
+        success: true,
+        message: "Screen deactivated to preserve scheduled shows",
+        deactivated: true
+      });
+    }
+
+    await prisma.seat.deleteMany({ where: { screenId } });
+    await prisma.screen.delete({ where: { id: screenId } });
+    ScreenMetadataStore.delete(screenId);
+
+    return res.json({
+      success: true,
+      message: "Screen retired and removed successfully"
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4A. List Screens for Authorized Theatre (with Screen Manager role filtering)
+router.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER", "STAFF"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId } = req.params;
+    const isScreenMgr = req.user?.role === "SCREEN_MANAGER";
+    const allowedScreens = isScreenMgr
+      ? (Array.isArray((req.user as any).assignedScreens) ? (req.user as any).assignedScreens : [(req.user as any).screenId].filter(Boolean))
+      : undefined;
+
+    const result = await theatreLayoutService.getTheatreScreens(theatreId, allowedScreens);
     return res.json({
       success: true,
       data: result
@@ -176,7 +357,7 @@ router.get("/:theatreId/screens", authenticate, authorize("SUPER_ADMIN", "ADMIN"
 });
 
 // 4B. Get Screen Original Seat Layout
-router.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+router.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId, screenId } = req.params;
     const layout = await theatreLayoutService.getScreenSeatLayout(theatreId, screenId);
@@ -189,8 +370,19 @@ router.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPE
   }
 });
 
+// 4B.1 Save Screen Custom Seat Layout (Permanent DB Persistence)
+router.put("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const result = await theatreLayoutService.saveScreenSeatLayout(theatreId, screenId, req.body);
+    return res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // 4C. Synchronize / Import Seat Layout from POS
-router.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+router.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), authorizeScreen("screenId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId, screenId } = req.params;
     const result = await theatreLayoutService.syncScreenLayoutFromPos(theatreId, screenId);
@@ -204,15 +396,32 @@ router.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize
 });
 
 // 4D. List Shows for Theatre on Selected Date
-router.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+router.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId } = req.params;
     const { date, screenId } = req.query;
-    const shows = await theatreLayoutService.getTheatreShows(
+    const isScreenMgr = req.user?.role === "SCREEN_MANAGER";
+    const assignedScreens = isScreenMgr
+      ? (Array.isArray((req.user as any).assignedScreens) ? (req.user as any).assignedScreens : [(req.user as any).screenId].filter(Boolean))
+      : null;
+
+    if (isScreenMgr && screenId && assignedScreens && !assignedScreens.includes(String(screenId))) {
+      return res.status(403).json({
+        success: false,
+        error: { code: "FORBIDDEN", message: `Access denied. Screen '${screenId}' is not assigned to this Screen Manager.` }
+      });
+    }
+
+    let shows = await theatreLayoutService.getTheatreShows(
       theatreId,
       date ? String(date) : undefined,
       screenId ? String(screenId) : undefined
     );
+
+    if (isScreenMgr && assignedScreens) {
+      shows = shows.filter((s: any) => assignedScreens.includes(s.screenId));
+    }
+
     return res.json({
       success: true,
       count: shows.length,
@@ -224,9 +433,21 @@ router.get("/:theatreId/shows", authenticate, authorize("SUPER_ADMIN", "ADMIN", 
 });
 
 // 4E. Get Authoritative Show-wise Seat Status & Realtime Occupancy Heatmap
-router.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+router.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId, showId } = req.params;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const showRec = await prisma.show.findUnique({ where: { id: showId } });
+      const assigned = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : [(req.user as any).screenId].filter(Boolean);
+      if (showRec && !assigned.includes(showRec.screenId)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Access denied. Cannot view seat status for an unassigned screen." }
+        });
+      }
+    }
     const result = await theatreLayoutService.getShowSeatStatus(theatreId, showId);
     return res.json({
       success: true,
@@ -238,9 +459,21 @@ router.get("/:theatreId/shows/:showId/seat-status", authenticate, authorize("SUP
 });
 
 // 4F. Refresh Live Seat Availability
-router.post("/:theatreId/shows/:showId/refresh-availability", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+router.post("/:theatreId/shows/:showId/refresh-availability", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "SCREEN_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId, showId } = req.params;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const showRec = await prisma.show.findUnique({ where: { id: showId } });
+      const assigned = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : [(req.user as any).screenId].filter(Boolean);
+      if (showRec && !assigned.includes(showRec.screenId)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "Access denied. Cannot refresh availability for an unassigned screen." }
+        });
+      }
+    }
     const result = await theatreLayoutService.getShowSeatStatus(theatreId, showId);
     return res.json({
       success: true,
@@ -253,7 +486,7 @@ router.post("/:theatreId/shows/:showId/refresh-availability", authenticate, auth
 });
 
 // 5. Get Bank Accounts for Theatre (Authorized Owner only - Managers strictly forbidden)
-router.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req: Request, res: Response, next: NextFunction) => {
+router.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { theatreId } = req.params;
     const accounts = await prisma.theatreBankAccount.findMany({

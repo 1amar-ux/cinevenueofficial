@@ -51,6 +51,30 @@ export class AuthController {
     const identifier = req.body?.identifier || req.body?.email || req.body?.mobile;
     try {
       const result = await authService.login({ ...req.body, identifier });
+      const isAdminRole = result.user?.role === "SUPER_ADMIN" || result.user?.role === "ADMIN";
+      if (isAdminRole && req.body?.requireAdminOtp === true) {
+        const mfa = await authService.issueAdminOtpChallenge(result.user);
+        auditEntryLogService.recordAuthEvent({
+          activity: "SUPER_ADMIN_OTP_CHALLENGE",
+          status: "SUCCESS",
+          actorId: result.user?.id,
+          actorName: result.user?.name,
+          actorEmail: result.user?.email,
+          actorRole: result.user?.role,
+          details: `Super Admin password verified; awaiting 4-digit OTP challenge for ${identifier}`,
+          req
+        });
+        return res.json({
+          success: true,
+          message: mfa.message,
+          ...mfa,
+          data: {
+            ...mfa,
+            user: { email: result.user.email, role: result.user.role, name: result.user.name }
+          }
+        });
+      }
+
       this.setSessionCookies(res, result.tokens);
       auditEntryLogService.recordAuthEvent({
         activity: "LOGIN_SUCCESS",
@@ -331,6 +355,43 @@ export class AuthController {
         req
       });
       return res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public verifyAdminOtp = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const challengeToken = String(req.body?.challengeToken || "");
+      const otp = String(req.body?.otp || "").trim();
+      const result = await authService.verifyAdminOtpChallenge(challengeToken, otp);
+      this.setSessionCookies(res, result.tokens);
+      auditEntryLogService.recordAuthEvent({
+        activity: "SUPER_ADMIN_LOGIN_VERIFIED",
+        status: "SUCCESS",
+        actorId: result.user.id,
+        actorName: result.user.name,
+        actorEmail: result.user.email,
+        actorRole: result.user.role,
+        details: `Super Admin OTP verified successfully for ${result.user.email}`,
+        req
+      });
+      return res.json({
+        success: true,
+        message: "Super Admin OTP verified",
+        token: result.tokens.accessToken,
+        data: { user: result.user, tokens: result.tokens }
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public resendAdminOtp = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const challengeToken = String(req.body?.challengeToken || "");
+      const result = await authService.resendAdminOtpChallenge(challengeToken);
+      return res.json({ success: true, ...result });
     } catch (error) {
       next(error);
     }

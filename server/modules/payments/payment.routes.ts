@@ -229,10 +229,20 @@ router.post("/razorpay/webhook", async (req: Request, res: Response) => {
       const notes = paymentEntity?.notes || {};
       const bookingId = notes.bookingId || notes.booking_id;
       if (bookingId) {
+        const failedBk = await prisma.booking.findUnique({ where: { id: bookingId } }).catch(() => null);
         await prisma.booking.updateMany({
           where: { id: bookingId, status: "PENDING" },
-          data: { status: "FAILED" }
+          data: { status: "CANCELLED" }
         }).catch(() => {});
+        const items = await prisma.bookingItem.findMany({ where: { bookingId } }).catch(() => []);
+        const seatIds = items.map((i: any) => i.showSeatId).filter(Boolean);
+        if (seatIds.length > 0 && failedBk?.showId) {
+          await prisma.showSeat.updateMany({
+            where: { id: { in: seatIds }, showId: failedBk.showId },
+            data: { status: "AVAILABLE", lockedBy: null, lockedUntil: null }
+          }).catch(() => {});
+          await bookingService.releaseSeats(failedBk.showId, seatIds).catch(() => {});
+        }
       }
     }
 

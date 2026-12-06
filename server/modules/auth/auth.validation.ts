@@ -17,7 +17,8 @@ export const loginSchema = z.object({
   identifier: z.string().optional(),
   email: z.string().optional(),
   mobile: z.string().optional(),
-  password: z.string().min(1, "Password is required")
+  password: z.string().min(1, "Password is required"),
+  requireAdminOtp: z.boolean().optional()
 }).refine(data => Boolean(data.identifier || data.email || data.mobile), {
   message: "Email or mobile number is required",
   path: ["identifier"]

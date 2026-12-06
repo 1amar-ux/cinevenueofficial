@@ -3,6 +3,8 @@ import { redis } from "../../config/redis";
 import { logger } from "../../shared/logger";
 import { PosAdapterFactory } from "../pos/pos.adapter.factory";
 import { decryptSecret } from "../pos/pos.encryption";
+import { ScreenMetadataStore } from "./screenMetadata.store";
+import { SeatBlockStore } from "./seatBlockStore";
 import fs from "fs";
 import path from "path";
 
@@ -12,6 +14,7 @@ export type SeatShowStatus = "AVAILABLE" | "BOOKED" | "LOCKED" | "BLOCKED" | "UN
 
 export interface SeatLayoutItem {
   id: string;
+  showSeatId?: string;
   row: string;
   number: string;
   seatCode: string;
@@ -22,6 +25,10 @@ export interface SeatLayoutItem {
   isWheelchair?: boolean;
   isCompanion?: boolean;
   isBlocked?: boolean;
+  blockedReason?: string;
+  blockedCategory?: string;
+  blockedBy?: string;
+  blockedAt?: string;
   status: SeatShowStatus;
   bookingRef?: string;
   bookingSource?: string;
@@ -284,7 +291,7 @@ export class TheatreLayoutService {
   /**
    * 1. Get All Screens for a Theatre with Layout & Capacity Stats
    */
-  public async getTheatreScreens(theatreId: string) {
+  public async getTheatreScreens(theatreId: string, allowedScreenIds?: string[]) {
     const rawId = String(theatreId).trim();
     let theatre = await prisma.theatre.findFirst({
       where: {
@@ -300,51 +307,67 @@ export class TheatreLayoutService {
     });
 
     if (!theatre) {
+      try {
+        const partnersStorePath = path.join(process.cwd(), "partners_db.json");
+        if (fs.existsSync(partnersStorePath)) {
+          const partners = JSON.parse(fs.readFileSync(partnersStorePath, "utf-8"));
+          const partner = partners.find((p: any) => p.id === rawId || p.businessName?.toLowerCase() === rawId.toLowerCase());
+          if (partner) {
+            theatre = await prisma.theatre.upsert({
+              where: { id: partner.id },
+              update: { name: partner.businessName },
+              create: {
+                id: partner.id,
+                name: partner.businessName,
+                address: `${partner.city}, ${partner.state || "Telangana"} - ${partner.pinCode || "500001"}`,
+                city: partner.city || "Hyderabad",
+                state: partner.state || "Telangana",
+                phone: partner.mobile,
+                status: "ACTIVE"
+              },
+              include: { posIntegration: true }
+            }).catch(() => null);
+          }
+        }
+      } catch (err) {
+        console.warn("[theatreLayoutService] Partner auto-sync fallback:", err);
+      }
+    }
+
+    if (!theatre) {
       throw new Error(`Theatre with ID '${theatreId}' not found`);
     }
 
-    let screens = await prisma.screen.findMany({
-      where: { theatreId: theatre.id },
+    const screenWhere: any = { theatreId: theatre.id };
+    if (allowedScreenIds && allowedScreenIds.length > 0) {
+      screenWhere.id = { in: allowedScreenIds };
+    }
+
+    const screens = await prisma.screen.findMany({
+      where: screenWhere,
       orderBy: { name: "asc" }
     });
-
-    // Ensure at least two distinct screens exist to demonstrate multi-screen layouts
-    if (screens.length <= 1) {
-      const existingNames = new Set(screens.map(s => s.name.toLowerCase()));
-      if (!existingNames.has("audi 1 - dolby atmos 4k") && !existingNames.has("audi 1 (4k dolby atmos)")) {
-        const s1 = await prisma.screen.create({
-          data: {
-            theatreId: theatre.id,
-            name: "Audi 1 (IMAX Laser 4K)",
-            capacity: 172,
-            status: "ACTIVE"
-          }
-        });
-        screens.push(s1);
-      }
-      const s2 = await prisma.screen.create({
-        data: {
-          theatreId: theatre.id,
-          name: "Audi 2 (VIP Recliner Lounge)",
-          capacity: 40,
-          status: "ACTIVE"
-        }
-      });
-      screens.push(s2);
-    }
 
     // Attach physical seat counts and sync status
     const screenDetails = await Promise.all(
       screens.map(async (scr) => {
+        const merged = ScreenMetadataStore.merge(scr);
         const seatCount = await prisma.seat.count({ where: { screenId: scr.id } });
         return {
-          id: scr.id,
-          theatreId: scr.theatreId,
-          name: scr.name,
-          capacity: scr.capacity,
-          status: scr.status,
-          configuredSeats: seatCount,
-          hasImportedLayout: seatCount > 0,
+          id: merged.id,
+          theatreId: merged.theatreId,
+          name: merged.name,
+          screenNumber: merged.screenNumber,
+          screenType: merged.screenType || "Dolby Atmos",
+          soundSystem: merged.soundSystem || "Dolby Atmos 7.1",
+          projection: merged.projection || "4K Laser RGB",
+          capacity: merged.capacity,
+          facilities: merged.facilities,
+          seatingConfig: merged.seatingConfig,
+          status: merged.status,
+          managerId: merged.managerId,
+          configuredSeats: seatCount > 0 ? seatCount : merged.capacity,
+          hasImportedLayout: seatCount > 0 || merged.seatingConfig !== null,
           posProvider: theatre.posIntegration?.providerName || "CineVenue Native",
           posConnectionStatus: theatre.posIntegration?.connectionStatus || "DISCONNECTED",
           lastSync: theatre.posIntegration?.lastSync?.toISOString() || null
@@ -382,8 +405,30 @@ export class TheatreLayoutService {
     }
 
     const pos = screen.theatre?.posIntegration;
+    const meta = ScreenMetadataStore.get(screenId);
 
-    // Check if seats already exist in prisma.seat
+    // A. Check if screen has saved seatingConfig (Authoritative JSON layout)
+    let cfg: any = meta?.seatingConfig || screen.seatingConfig;
+    if (typeof cfg === "string") {
+      try { cfg = JSON.parse(cfg); } catch { cfg = null; }
+    }
+    if (cfg && typeof cfg === "object" && Array.isArray(cfg.rows) && cfg.rows.length > 0) {
+      return {
+        screenId: screen.id,
+        theatreId: screen.theatreId,
+        screenName: screen.name,
+        screenType: meta?.screenType || screen.screenType || cfg.screenType || "Dolby Atmos",
+        capacity: meta?.capacity || screen.capacity || cfg.capacity || 100,
+        aisles: cfg.aisles || [3, 10],
+        rows: cfg.rows,
+        posProvider: pos?.providerName || "CineVenue Native",
+        posConnectionStatus: pos?.connectionStatus || "DISCONNECTED",
+        lastSync: pos?.lastSync?.toISOString() || null,
+        syncStatus: pos?.syncStatus || "IDLE"
+      };
+    }
+
+    // B. Check if seats already exist in prisma.seat
     const dbSeats = await prisma.seat.findMany({
       where: { screenId },
       orderBy: { row: "asc" }
@@ -392,6 +437,7 @@ export class TheatreLayoutService {
     // If no seats exist in database yet, generate canonical format and persist to DB
     if (dbSeats.length === 0) {
       const generated = generateAuditoriumLayout(screen.theatreId, screen.id, screen.name);
+      generated.screenType = meta?.screenType || screen.screenType || generated.screenType;
 
       // Persist genuine physical Seat records to database in bulk
       const seatsToInsert: any[] = [];
@@ -418,10 +464,15 @@ export class TheatreLayoutService {
             data: seatsToInsert
           });
         } catch {
-          // Fallback if needed
           await Promise.all(seatsToInsert.map(s => prisma.seat.create({ data: s }).catch(() => null)));
         }
       }
+
+      ScreenMetadataStore.set(screen.id, {
+        seatingConfig: generated as any,
+        capacity: generated.capacity,
+        screenType: generated.screenType
+      });
 
       generated.posProvider = pos?.providerName || "CineVenue Native";
       generated.posConnectionStatus = pos?.connectionStatus || "DISCONNECTED";
@@ -437,6 +488,156 @@ export class TheatreLayoutService {
     layout.lastSync = pos?.lastSync?.toISOString() || null;
     layout.syncStatus = pos?.syncStatus || "IDLE";
     return layout;
+  }
+
+  /**
+   * Save and persist custom seating arrangement for a specific screen
+   */
+  public async saveScreenSeatLayout(theatreId: string, screenId: string, layoutPayload: Partial<ScreenLayoutDefinition>) {
+    const screen = await prisma.screen.findUnique({
+      where: { id: screenId }
+    });
+
+    if (!screen) {
+      throw new Error(`Screen '${screenId}' not found`);
+    }
+
+    const normalize = (val: string) => String(val).toLowerCase().trim().replace(/^th_/, "");
+    if (normalize(screen.theatreId) !== normalize(theatreId)) {
+      throw new Error(`Screen '${screenId}' does not belong to theatre '${theatreId}'`);
+    }
+
+    const rows = layoutPayload.rows || [];
+    let totalSeats = 0;
+    const flatSeats: any[] = [];
+
+    for (const r of rows) {
+      const rowName = r.row || "A";
+      const rowCategory = r.category || "REGULAR";
+      const rowPrice = Number(r.price) || 200;
+
+      for (let sIdx = 0; sIdx < (r.seats || []).length; sIdx++) {
+        const s = r.seats[sIdx];
+        totalSeats++;
+        const rawCat = String(s.category || rowCategory || "REGULAR").toUpperCase();
+        let validCat = "REGULAR";
+        if (rawCat === "GOLD" || rawCat === "PLATINUM" || rawCat === "PREMIUM") validCat = "PREMIUM";
+        else if (rawCat === "RECLINER") validCat = "RECLINER";
+        else if (rawCat === "WHEELCHAIR") validCat = "WHEELCHAIR";
+        else if (rawCat === "SOFA" || rawCat === "COUPLE") validCat = "COUPLE";
+        else if (rawCat === "VIP") validCat = "VIP";
+
+        flatSeats.push({
+          screenId: screen.id,
+          row: rowName,
+          number: String(s.number || sIdx + 1),
+          category: validCat,
+          price: Number(s.price || rowPrice),
+          status: s.isBlocked ? "BLOCKED" : (s.status === "BLOCKED" ? "BLOCKED" : "AVAILABLE")
+        });
+      }
+    }
+
+    const fullLayout: ScreenLayoutDefinition = {
+      screenId: screen.id,
+      theatreId: screen.theatreId,
+      screenName: screen.name,
+      screenType: layoutPayload.screenType || screen.screenType || "Dolby Atmos",
+      capacity: totalSeats > 0 ? totalSeats : screen.capacity,
+      aisles: layoutPayload.aisles || [3, 10],
+      rows: layoutPayload.rows || []
+    };
+
+    ScreenMetadataStore.set(screen.id, {
+      seatingConfig: fullLayout,
+      capacity: totalSeats > 0 ? totalSeats : screen.capacity,
+      ...(layoutPayload.screenType ? { screenType: layoutPayload.screenType } : {})
+    });
+
+    const updatedScreen = await prisma.screen.update({
+      where: { id: screen.id },
+      data: {
+        capacity: totalSeats > 0 ? totalSeats : screen.capacity
+      }
+    }).catch(() => screen);
+
+    if (flatSeats.length > 0) {
+      try {
+        await prisma.seat.deleteMany({ where: { screenId: screen.id } });
+        await prisma.seat.createMany({ data: flatSeats });
+      } catch (err) {
+        logger.warn(`Failed bulk insert of seats for screen ${screen.id}, applying row-by-row: ${err}`);
+        for (const st of flatSeats) {
+          await prisma.seat.create({ data: st }).catch(() => null);
+        }
+      }
+    }
+
+    return {
+      success: true,
+      message: `Screen layout permanently saved with ${totalSeats} configured seats`,
+      screen: {
+        id: updatedScreen.id,
+        name: updatedScreen.name,
+        capacity: totalSeats > 0 ? totalSeats : updatedScreen.capacity,
+        screenType: fullLayout.screenType,
+        status: updatedScreen.status
+      },
+      totalSeats,
+      rowsCount: rows.length
+    };
+  }
+
+  /**
+   * Get Screen Statistics for Theatre
+   */
+  public async getScreenStats(theatreId: string) {
+    const rawId = String(theatreId).trim();
+    const theatre = await prisma.theatre.findFirst({
+      where: {
+        OR: [
+          { id: rawId },
+          { id: `th_${rawId}` },
+          { id: rawId.replace(/^th_/, "") }
+        ]
+      }
+    });
+
+    if (!theatre) {
+      throw new Error(`Theatre with ID '${theatreId}' not found`);
+    }
+
+    const screens = await prisma.screen.findMany({
+      where: { theatreId: theatre.id }
+    });
+
+    let totalCapacity = 0;
+    let activeScreens = 0;
+    let inactiveScreens = 0;
+    let maintenanceScreens = 0;
+
+    for (const s of screens) {
+      const merged = ScreenMetadataStore.merge(s);
+      totalCapacity += merged.capacity || 0;
+      const st = String(merged.status || "ACTIVE").toUpperCase();
+      if (st === "MAINTENANCE") {
+        maintenanceScreens++;
+      } else if (st === "INACTIVE") {
+        inactiveScreens++;
+      } else {
+        activeScreens++;
+      }
+    }
+
+    return {
+      theatreId: theatre.id,
+      theatreName: theatre.name,
+      totalScreens: screens.length,
+      activeScreens,
+      inactiveScreens,
+      maintenanceScreens,
+      totalCapacity
+    };
   }
 
   /**
@@ -690,55 +891,152 @@ export class TheatreLayoutService {
     // 1. Get Physical Screen Layout
     const layout = await this.getScreenSeatLayout(show.theatreId, show.screenId);
 
-    // 2. Query CineVenue Database Bookings for THIS EXACT SHOW ONLY
-    const bookings = await prisma.booking.findMany({
+    // 2. Query CineVenue Database ShowSeats & Bookings for THIS EXACT SHOW ONLY
+    const [showSeats, screenSeatRows] = await Promise.all([
+      prisma.showSeat.findMany({
+        where: { showId: show.id },
+        include: { seat: true }
+      }).catch(() => []),
+      prisma.seat.findMany({
+        where: { screenId: show.screenId }
+      }).catch(() => [])
+    ]);
+
+    const seatById = new Map<string, any>();
+    for (const sr of screenSeatRows) {
+      seatById.set(sr.id, sr);
+    }
+
+    const showSeatByCode = new Map<string, any>();
+    const showSeatCodeById = new Map<string, string>();
+    for (const ss of showSeats) {
+      const seatObj = ss.seat || seatById.get(ss.seatId);
+      if (seatObj) {
+        const code = `${seatObj.row}${seatObj.number}`.toUpperCase();
+        showSeatByCode.set(code, ss);
+        showSeatCodeById.set(ss.id, code);
+      }
+    }
+
+    const rawBookings = await prisma.booking.findMany({
       where: {
         showId: show.id,
         status: { in: ["CONFIRMED", "PENDING"] }
-      },
-      include: {
-        items: {
-          include: {
-            showSeat: {
-              include: { seat: true }
-            }
-          }
-        }
       }
     });
+
+    const bookingIds = rawBookings.map((b: any) => b.id).filter(Boolean);
+    const [bTickets, bPayments, bItems] = bookingIds.length > 0
+      ? await Promise.all([
+          prisma.ticket.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []),
+          prisma.payment.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => []),
+          prisma.bookingItem.findMany({ where: { bookingId: { in: bookingIds } } }).catch(() => [])
+        ])
+      : [[], [], []];
+
+    const ticketByBookingId = new Map<string, any>();
+    for (const tk of bTickets) ticketByBookingId.set(tk.bookingId, tk);
+    const paymentByBookingId = new Map<string, any>();
+    for (const pm of bPayments) paymentByBookingId.set(pm.bookingId, pm);
+    const itemsByBookingId = new Map<string, any[]>();
+    for (const it of bItems) {
+      const arr = itemsByBookingId.get(it.bookingId) || [];
+      arr.push(it);
+      itemsByBookingId.set(it.bookingId, arr);
+    }
 
     const cinevenueBookedSeats = new Map<string, { bookingRef: string; source: string; updatedAt: string }>();
     let totalGrossRevenue = 0;
 
-    for (const b of bookings) {
-      const sanitizedRef = `CV-BK-${b.bookingNumber.slice(-6)}`;
-      const source = b.posBookingId ? "POS Box Office" : "CineVenue Web";
-      for (const item of b.items) {
-        if (item.showSeat?.seat) {
-          const seatCode = `${item.showSeat.seat.row}${item.showSeat.seat.number}`;
-          cinevenueBookedSeats.set(seatCode, {
+    for (const b of rawBookings) {
+      const bookingTicket = (b as any).ticket || ticketByBookingId.get(b.id);
+      const bookingPayment = (b as any).payment || paymentByBookingId.get(b.id);
+      const bookingItems = Array.isArray((b as any).items) && (b as any).items.length > 0
+        ? (b as any).items
+        : (itemsByBookingId.get(b.id) || []);
+
+      const sanitizedRef = `CV-BK-${String(b.bookingNumber || b.id).slice(-6)}`;
+      let ticketMeta: any = null;
+      try {
+        if (bookingTicket?.scannedBy && String(bookingTicket.scannedBy).startsWith("{")) {
+          ticketMeta = JSON.parse(bookingTicket.scannedBy);
+        }
+      } catch {
+        ticketMeta = null;
+      }
+
+      const isPosSource =
+        Boolean((b as any).posBookingId) ||
+        ticketMeta?.source === "POS" ||
+        String(b.bookingNumber || "").startsWith("POS-") ||
+        String(bookingPayment?.provider || "").startsWith("POS_");
+      const source = isPosSource ? "POS Box Office" : "CineVenue Web";
+
+      let matchedAnyItem = false;
+      for (const item of bookingItems) {
+        const seatCodeFromItem =
+          item.showSeat?.seat
+            ? `${item.showSeat.seat.row}${item.showSeat.seat.number}`.toUpperCase()
+            : showSeatCodeById.get(item.showSeatId);
+        if (seatCodeFromItem) {
+          matchedAnyItem = true;
+          cinevenueBookedSeats.set(seatCodeFromItem, {
             bookingRef: sanitizedRef,
             source,
             updatedAt: b.updatedAt ? new Date(b.updatedAt).toISOString() : new Date().toISOString()
           });
-          totalGrossRevenue += Number(item.price);
+          totalGrossRevenue += Number(item.price || 0);
         }
+      }
+
+      // Also check ticketMeta.seats for POS / counter checkouts or bookings without ShowSeat BookingItem rows
+      if (!matchedAnyItem && Array.isArray(ticketMeta?.seats) && ticketMeta.seats.length > 0) {
+        const seatPriceAvg = Number(b.totalAmount || 0) / ticketMeta.seats.length;
+        for (const sCode of ticketMeta.seats) {
+          const code = String(sCode).trim().toUpperCase().replace("-", "");
+          cinevenueBookedSeats.set(code, {
+            bookingRef: sanitizedRef,
+            source,
+            updatedAt: b.updatedAt ? new Date(b.updatedAt).toISOString() : new Date().toISOString()
+          });
+        }
+        totalGrossRevenue += Number(b.totalAmount || seatPriceAvg);
       }
     }
 
-    // 3. Query Redis Active Seat Locks for THIS SHOW
+    // 3. Query Redis & ShowSeat DB Active Seat Locks for THIS SHOW
     const activeHolds = new Set<string>();
+    const nowTime = Date.now();
+    for (const [code, ss] of showSeatByCode.entries()) {
+      if (ss.status === "LOCKED" && ss.lockedUntil && new Date(ss.lockedUntil).getTime() > nowTime) {
+        activeHolds.add(code);
+      }
+    }
+
     try {
-      const lockKeys = await redis.keys(`seat_lock:${show.id}:*`);
-      for (const k of lockKeys) {
+      const [legacyLockKeys, serviceLockKeys] = await Promise.all([
+        redis.keys(`seat_lock:${show.id}:*`).catch(() => []),
+        redis.keys(`lock:show:${show.id}:seat:*`).catch(() => [])
+      ]);
+      for (const k of legacyLockKeys) {
         const parts = k.split(":");
         if (parts.length >= 3) {
-          activeHolds.add(parts[2]);
+          activeHolds.add(parts[2].toUpperCase());
+        }
+      }
+      for (const k of serviceLockKeys) {
+        const parts = k.split(":");
+        const idPart = parts[4];
+        if (idPart) {
+          const mappedCode = showSeatCodeById.get(idPart) || idPart.toUpperCase();
+          activeHolds.add(mappedCode);
         }
       }
     } catch (err: any) {
       logger.warn(`Redis seat lock check warning: ${err.message}`);
     }
+
+    const activeBlockMeta = SeatBlockStore.getActiveMap(show.theatreId, show.screenId);
 
     // 4. Query External POS Live Availability if Integrated
     let posLiveAvailability: Record<string, "AVAILABLE" | "SOLD" | "BLOCKED" | "HELD"> | null = null;
@@ -774,21 +1072,33 @@ export class TheatreLayoutService {
 
     for (const rowGroup of layout.rows) {
       for (const st of rowGroup.seats) {
-        const code = st.seatCode;
+        const code = String(st.seatCode).toUpperCase();
+        const dbShowSeat = showSeatByCode.get(code);
+        if (dbShowSeat?.id) {
+          st.showSeatId = dbShowSeat.id;
+        }
+        const blockMeta = activeBlockMeta[code];
 
-        if (st.isBlocked) {
+        if (st.isBlocked || dbShowSeat?.status === "BLOCKED" || Boolean(blockMeta)) {
+          st.isBlocked = true;
           st.status = "BLOCKED";
+          if (blockMeta) {
+            st.blockedReason = blockMeta.reason;
+            st.blockedCategory = blockMeta.category;
+            st.blockedBy = blockMeta.blockedBy;
+            st.blockedAt = blockMeta.blockedAt;
+          }
           blockedCount++;
           continue;
         }
 
-        // Check CineVenue DB Booking
+        // Check CineVenue DB Booking (from BookingItem or ShowSeat status)
         const cineBooking = cinevenueBookedSeats.get(code);
-        if (cineBooking) {
+        if (cineBooking || dbShowSeat?.status === "BOOKED" || dbShowSeat?.status === "SOLD") {
           st.status = "BOOKED";
-          st.bookingRef = cineBooking.bookingRef;
-          st.bookingSource = cineBooking.source;
-          st.lastUpdated = cineBooking.updatedAt;
+          st.bookingRef = cineBooking?.bookingRef || `CV-SEAT-${code}`;
+          st.bookingSource = cineBooking?.source || "Database Confirmed";
+          st.lastUpdated = cineBooking?.updatedAt || new Date().toISOString();
           bookedCount++;
           sellableCount++;
           continue;

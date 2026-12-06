@@ -1,15 +1,43 @@
-import rateLimit from "express-rate-limit";
-import { Request, Response } from "express";
+import { Request, Response, NextFunction } from "express";
+
+function createMemoryRateLimiter(options: {
+  windowMs: number;
+  max: number;
+  message: any;
+  skip?: (req: Request) => boolean;
+}) {
+  const hits = new Map<string, { count: number; resetTime: number }>();
+
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (options.skip && options.skip(req)) {
+      return next();
+    }
+
+    const ip = req.ip || req.socket?.remoteAddress || "unknown_ip";
+    const now = Date.now();
+    const clientRecord = hits.get(ip);
+
+    if (!clientRecord || now > clientRecord.resetTime) {
+      hits.set(ip, { count: 1, resetTime: now + options.windowMs });
+      return next();
+    }
+
+    clientRecord.count++;
+    if (clientRecord.count > options.max) {
+      return res.status(429).json(options.message);
+    }
+
+    return next();
+  };
+}
 
 /**
  * Strict rate limiter for Authentication Endpoints (Login, Register, Refresh, Forgot Password)
  * Prevents credential stuffing and brute-force attacks.
  */
-export const authRateLimiter = rateLimit({
+export const authRateLimiter = createMemoryRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: process.env.NODE_ENV === "test" ? 1000 : 25, // 25 attempts per window per IP
-  standardHeaders: true,
-  legacyHeaders: false,
   message: {
     success: false,
     error: "TooManyRequests",
@@ -25,11 +53,9 @@ export const authRateLimiter = rateLimit({
  * Rate limiter for Payment Order Creation & Checkout Initialization
  * Prevents checkout spam and inventory exhaustion attempts.
  */
-export const paymentInitRateLimiter = rateLimit({
+export const paymentInitRateLimiter = createMemoryRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   max: process.env.NODE_ENV === "test" ? 1000 : 30, // 30 orders per minute per IP
-  standardHeaders: true,
-  legacyHeaders: false,
   message: {
     success: false,
     error: "TooManyRequests",
@@ -41,12 +67,11 @@ export const paymentInitRateLimiter = rateLimit({
     if (
       p.includes("webhook") ||
       p.includes("/webhooks/") ||
-      req.headers["x-razorpay-signature"] ||
-      req.headers["x-webhook-signature"]
+      Boolean(req.headers["x-razorpay-signature"]) ||
+      Boolean(req.headers["x-webhook-signature"])
     ) {
       return true;
     }
     return req.method === "OPTIONS";
   }
 });
-

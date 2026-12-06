@@ -22,6 +22,8 @@ router.get("/verify-email", authController.verifyEmail);
 router.post("/resend-verification", authController.resendVerification);
 router.post("/send-otp", validate({ body: sendOtpSchema }), authController.sendOtp);
 router.post("/verify-otp", validate({ body: verifyOtpSchema }), authController.verifyOtp);
+router.post("/verify-admin-otp", authController.verifyAdminOtp);
+router.post("/resend-admin-otp", authController.resendAdminOtp);
 router.post("/google", validate({ body: googleAuthSchema }), authController.googleLogin);
 router.post("/oauth", validate({ body: googleAuthSchema }), authController.googleLogin);
 router.post("/sync", validate({ body: googleAuthSchema }), authController.googleLogin);

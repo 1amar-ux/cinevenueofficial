@@ -25,6 +25,15 @@ export default function AdminLogin({ defaultMode }: AdminLoginProps = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+
+  // Super Admin MFA OTP Verification state
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpChallengeToken, setOtpChallengeToken] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpDestination, setOtpDestination] = useState("");
+  const [otpDevHint, setOtpDevHint] = useState("");
+  const [otpInfoMsg, setOtpInfoMsg] = useState("");
+
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -61,10 +70,21 @@ export default function AdminLogin({ defaultMode }: AdminLoginProps = {}) {
         try {
           const res = await apiClient.post("/auth/login", {
             identifier: cleanInput,
-            password: cleanPass
+            password: cleanPass,
+            requireAdminOtp: true
           });
 
           const data = res.data?.data || res.data;
+          if (res.data?.requiresOtp || data?.requiresOtp) {
+            setOtpChallengeToken(res.data?.challengeToken || data?.challengeToken || "");
+            setOtpDestination(res.data?.destination || data?.destination || cleanInput);
+            setOtpDevHint(res.data?.devCode || data?.devCode || "");
+            setOtpInfoMsg(res.data?.message || data?.message || "Enter the 4-digit OTP to verify Super Admin access.");
+            setOtpCode("");
+            setOtpStep(true);
+            return;
+          }
+
           const user = data?.user;
           const tokens = data?.tokens;
           const accessToken = tokens?.accessToken || data?.token;
@@ -117,6 +137,64 @@ export default function AdminLogin({ defaultMode }: AdminLoginProps = {}) {
       }
     } catch (err: any) {
       setError(err?.message || "An unexpected error occurred during authentication.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await apiClient.post("/auth/verify-admin-otp", {
+        challengeToken: otpChallengeToken,
+        otp: otpCode.trim()
+      });
+      const data = res.data?.data || res.data;
+      const user = data?.user;
+      const tokens = data?.tokens;
+      const accessToken = tokens?.accessToken || res.data?.token || data?.token;
+
+      if (!user || !accessToken) {
+        throw new Error("Invalid OTP verification response.");
+      }
+
+      localStorage.removeItem("cine_current_employee");
+      localStorage.setItem("cine_access_token", accessToken);
+      localStorage.setItem("cine_auth_token", accessToken);
+      localStorage.setItem("adminToken", accessToken);
+      localStorage.setItem("cine_user", JSON.stringify(user));
+      localStorage.setItem("cine_user_email", user.email || identifier.trim().toLowerCase());
+      if (tokens?.refreshToken) {
+        localStorage.setItem("cine_refresh_token", tokens.refreshToken);
+      }
+
+      navigate("/?admin=true");
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          "Invalid or expired OTP code."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await apiClient.post("/auth/resend-admin-otp", {
+        challengeToken: otpChallengeToken
+      });
+      const data = res.data;
+      if (data?.devCode) setOtpDevHint(data.devCode);
+      setOtpInfoMsg(data?.message || "A new 4-digit OTP has been sent.");
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.message || "Failed to resend OTP.");
     } finally {
       setLoading(false);
     }
@@ -207,59 +285,123 @@ export default function AdminLogin({ defaultMode }: AdminLoginProps = {}) {
           </div>
         )}
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
-              {loginMode === "employee" ? "Employee Username or Official Email" : "Administrator Email"}
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+        {!otpStep ? (
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                {loginMode === "employee" ? "Employee Username or Official Email" : "Administrator Email"}
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={loginMode === "employee" ? "username or user@cinevenue.com" : "admin@cinevenue.com"}
+                  className="w-full bg-white/[0.03] border border-white/10 rounded-lg pl-10 pr-4 py-3 text-xs text-text-primary focus:outline-none focus:border-gold font-mono"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                  Security Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsForgotModalOpen(true)}
+                  className="text-[10px] font-mono text-gold hover:text-gold-light cursor-pointer hover:underline"
+                >
+                  Forgot Password?
+                </button>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full bg-white/[0.03] border border-white/10 rounded-lg pl-10 pr-4 py-3 text-xs text-text-primary focus:outline-none focus:border-gold font-mono"
+                  required
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 bg-gold hover:bg-gold-light disabled:opacity-50 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-gold/15 mt-2"
+            >
+              <span>{loading ? "Authenticating..." : loginMode === "employee" ? "Sign In as Employee" : "Verify Credentials & Send OTP"}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-[11px] text-emerald-300 space-y-1">
+              <div className="font-bold uppercase tracking-wider flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>2-Step Super Admin OTP Verification</span>
+              </div>
+              <p className="text-zinc-300">{otpInfoMsg || `Enter the 4-digit OTP dispatched to ${otpDestination}.`}</p>
+              {otpDevHint && (
+                <p className="font-mono text-gold">
+                  Verification OTP: <strong className="tracking-widest">{otpDevHint}</strong>
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                Enter 4-Digit Security OTP
+              </label>
               <input
                 type="text"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={loginMode === "employee" ? "username or user@cinevenue.com" : "admin@cinevenue.com"}
-                className="w-full bg-white/[0.03] border border-white/10 rounded-lg pl-10 pr-4 py-3 text-xs text-text-primary focus:outline-none focus:border-gold font-mono"
+                inputMode="numeric"
+                maxLength={4}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="••••"
+                className="w-full bg-white/[0.03] border border-white/10 rounded-lg px-4 py-3 text-center text-lg tracking-[0.6em] text-gold focus:outline-none focus:border-gold font-mono font-bold"
                 required
               />
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <div className="flex justify-between items-center">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
-                Security Password
-              </label>
+            <button
+              type="submit"
+              disabled={loading || otpCode.length !== 4}
+              className="w-full py-3 bg-gold hover:bg-gold-light disabled:opacity-50 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-gold/15"
+            >
+              <span>{loading ? "Verifying OTP..." : "Verify OTP & Unlock Admin Panel"}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center justify-between text-[11px]">
               <button
                 type="button"
-                onClick={() => setIsForgotModalOpen(true)}
-                className="text-[10px] font-mono text-gold hover:text-gold-light cursor-pointer hover:underline"
+                onClick={handleResendOtp}
+                disabled={loading}
+                className="text-gold hover:underline cursor-pointer bg-transparent border-0"
               >
-                Forgot Password?
+                Resend OTP
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep(false);
+                  setOtpCode("");
+                  setError("");
+                }}
+                className="text-text-muted hover:text-white cursor-pointer bg-transparent border-0"
+              >
+                ← Back to Password
               </button>
             </div>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full bg-white/[0.03] border border-white/10 rounded-lg pl-10 pr-4 py-3 text-xs text-text-primary focus:outline-none focus:border-gold font-mono"
-                required
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-gold hover:bg-gold-light disabled:opacity-50 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-gold/15 mt-2"
-          >
-            <span>{loading ? "Authenticating..." : loginMode === "employee" ? "Sign In as Employee" : "Unlock Admin Panel"}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
+          </form>
+        )}
 
         <div className="text-center pt-2">
           <button

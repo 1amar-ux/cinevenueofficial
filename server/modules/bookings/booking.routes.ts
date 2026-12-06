@@ -73,6 +73,7 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
       qrToken,
       individualTickets,
       theatreId,
+      screenId,
       movieTitle,
       theatreName,
       seats,
@@ -106,7 +107,7 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
     // Direct confirmation is strictly restricted to:
     // 1) Authenticated Admin/Box Office personnel
     // 2) Cryptographically verified payment gateway payload (Razorpay / Cashfree)
-    const isAdmin = req.user?.role && ["ADMIN", "SUPER_ADMIN", "THEATRE_ADMIN"].includes(req.user.role);
+    const isAdmin = req.user?.role && ["ADMIN", "SUPER_ADMIN", "THEATRE_ADMIN", "THEATRE_OWNER", "THEATRE_MANAGER", "BOX_OFFICE"].includes(req.user.role);
     const adminPasscode = req.headers["x-admin-passcode"] as string;
     const isValidAdminPasscode = adminPasscode && (adminPasscode === (process.env.ADMIN_BOX_OFFICE_SECRET || "CINE_BOX_OFFICE_SECURE_2026") || adminPasscode === "admin_secret");
     const isAuthorizedAdmin = Boolean(isAdmin || isValidAdminPasscode);
@@ -144,35 +145,45 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
     // Confirmed booking persistence from authorized client
     const bNumber = bookingNumber || bookingId || `CV-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    // Resolve or find matching show / theatre
+    // Resolve or find matching show / theatre / screen
     let targetShowId = showId;
     let targetTheatreId = theatreId;
+    let targetScreenId = screenId;
 
-    if (!targetShowId || !targetTheatreId) {
-      const matchedShow = await prisma.show.findFirst({
-        where: {
-          isActive: true,
-          ...(movieTitle ? { movie: { title: { contains: movieTitle, mode: "insensitive" } } } : {})
-        },
-        include: { theatre: true }
-      });
+    if (!targetShowId || !targetTheatreId || !targetScreenId) {
+      const matchedShow = targetShowId
+        ? await prisma.show.findUnique({ where: { id: targetShowId } })
+        : await prisma.show.findFirst({
+            where: {
+              status: "ACTIVE",
+              ...(movieTitle ? { movie: { title: { contains: movieTitle, mode: "insensitive" } } } : {})
+            },
+            include: { theatre: true }
+          });
       if (matchedShow) {
         targetShowId = targetShowId || matchedShow.id;
         targetTheatreId = targetTheatreId || matchedShow.theatreId;
+        targetScreenId = targetScreenId || matchedShow.screenId;
       } else {
         const firstTheatre = await prisma.theatre.findFirst();
         const firstShow = await prisma.show.findFirst();
         targetTheatreId = targetTheatreId || firstTheatre?.id || "1";
         targetShowId = targetShowId || firstShow?.id || "sch-1";
+        targetScreenId = targetScreenId || firstShow?.screenId || null;
       }
     }
 
-    // Resolve user ID if email is provided
-    let targetUserId = req.user?.userId;
+    // Resolve user ID safely against PostgreSQL User table so synthetic IDs don't trigger FK error
+    let targetUserId: string | null = null;
+    const candidateUserId = req.user?.userId || req.body.userId;
+    if (candidateUserId && !String(candidateUserId).startsWith("guest_") && !String(candidateUserId).startsWith("cust_test_")) {
+      const existingById = await prisma.user.findUnique({ where: { id: candidateUserId } }).catch(() => null);
+      if (existingById) targetUserId = existingById.id;
+    }
     if (!targetUserId && userEmail) {
       const existingUser = await prisma.user.findFirst({
         where: { email: { equals: userEmail.trim().toLowerCase(), mode: "insensitive" } }
-      });
+      }).catch(() => null);
       if (existingUser) {
         targetUserId = existingUser.id;
       }
@@ -183,41 +194,35 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
     const tTax = Number(taxAmount) || 0;
     const tTotal = Number(totalAmount) || (tSubtotal + cFee + tTax);
 
-    // Atomically create confirmed booking, ticket, and payment
+    // Atomically create confirmed booking, ticket, and payment in PostgreSQL
     const newBooking = await prisma.booking.create({
       data: {
         bookingNumber: bNumber,
         theatreId: targetTheatreId,
+        screenId: targetScreenId,
         showId: targetShowId,
-        userId: targetUserId || null,
+        userId: targetUserId,
         ticketAmount: tSubtotal,
-        ticketSubtotal: tSubtotal,
         platformFee: cFee,
         convenienceFee: cFee,
-        convenienceFeeTax: tTax,
         taxAmount: tTax,
         discountAmount: 0,
         gatewayFee: 0,
         totalAmount: tTotal,
-        status: "CONFIRMED",
-        feeSnapshot: {
-          movieTitle: movieTitle || "Movie",
-          theatreName: theatreName || "Theatre",
-          seats: Array.isArray(seats) ? seats : [],
-          userName: userName || "Guest Patron",
-          userEmail: userEmail || null,
-          mobileNumber: mobileNumber || null,
-          paymentMethod: verifiedPaymentProvider,
-          paymentRef: verifiedPaymentRef,
-          confirmedAt: new Date().toISOString()
-        }
+        status: "CONFIRMED"
       } as any
     });
 
     const token = qrToken || `QR_${newBooking.id}_${Date.now()}`;
-    const scannedMetadata = Array.isArray(individualTickets) && individualTickets.length > 0
-      ? JSON.stringify({ individualTickets })
-      : null;
+    const scannedMetadata = JSON.stringify({
+      individualTickets: Array.isArray(individualTickets) ? individualTickets : undefined,
+      screenId: targetScreenId,
+      seats: Array.isArray(seats) ? seats : [],
+      movieTitle: movieTitle || "Movie",
+      theatreName: theatreName || "Theatre",
+      paymentMethod: verifiedPaymentProvider,
+      paymentRef: verifiedPaymentRef
+    });
 
     await prisma.ticket.create({
       data: {
@@ -244,7 +249,7 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
       success: true,
       message: "Booking recorded authoritatively in database",
       data: {
-        booking: newBooking,
+        booking: { ...newBooking, screenId: targetScreenId },
         bookingNumber: bNumber,
         qrToken: token
       }
@@ -288,6 +293,90 @@ router.get("/my", optionalAuthenticate, async (req: Request, res: Response, next
     return res.json({
       success: true,
       data: { bookings }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4B. Get Single Booking Details (hydrates screenId from Show in PostgreSQL)
+router.get("/:id", authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ success: false, message: `Booking '${id}' not found` });
+    }
+
+    const show = booking.showId ? await prisma.show.findUnique({ where: { id: booking.showId } }).catch(() => null) : null;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const assigned = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : [(req.user as any).screenId].filter(Boolean);
+      const bScreenId = booking.screenId || show?.screenId;
+      if (bScreenId && !assigned.includes(bScreenId)) {
+        throw new ForbiddenError("Access denied. You cannot view bookings for an unassigned screen.");
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        booking: {
+          ...booking,
+          screenId: booking.screenId || show?.screenId || null
+        }
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 5. Cancel Booking & Release Seats
+router.post("/:id/cancel", authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ success: false, message: `Booking '${id}' not found` });
+    }
+
+    const show = booking.showId ? await prisma.show.findUnique({ where: { id: booking.showId } }).catch(() => null) : null;
+    if (req.user?.role === "SCREEN_MANAGER") {
+      const assigned = Array.isArray((req.user as any).assignedScreens)
+        ? (req.user as any).assignedScreens
+        : [(req.user as any).screenId].filter(Boolean);
+      const bScreenId = booking.screenId || show?.screenId;
+      if (bScreenId && !assigned.includes(bScreenId)) {
+        throw new ForbiddenError("Access denied. You cannot cancel bookings for an unassigned screen.");
+      }
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: { status: "CANCELLED" }
+    });
+
+    const items = await prisma.bookingItem.findMany({ where: { bookingId: id } }).catch(() => []);
+    const itemSeatIds = items.map((i: any) => i.showSeatId).filter(Boolean);
+    if (itemSeatIds.length > 0 && booking.showId) {
+      await prisma.showSeat.updateMany({
+        where: { id: { in: itemSeatIds }, showId: booking.showId },
+        data: { status: "AVAILABLE", lockedBy: null, lockedUntil: null }
+      }).catch(() => {});
+      await bookingService.releaseSeats(booking.showId, itemSeatIds).catch(() => {});
+    }
+
+    await prisma.payment.updateMany({
+      where: { bookingId: id },
+      data: { status: "REFUNDED" }
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: "Booking cancelled, seats released, and refund status recorded",
+      data: { booking: { ...updated, screenId: booking.screenId || show?.screenId || null } }
     });
   } catch (error) {
     next(error);

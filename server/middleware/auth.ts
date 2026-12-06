@@ -3,15 +3,37 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { UnauthorizedError } from "../shared/errors";
 
-export type UserRoleType = "SUPER_ADMIN" | "ADMIN" | "THEATRE_ADMIN" | "THEATRE_MANAGER" | "EVENT_ORGANIZER" | "EVENT_MANAGER" | "FINANCE" | "MARKETING" | "STAFF" | "CUSTOMER" | string;
+export type UserRoleType =
+  | "SUPER_ADMIN"
+  | "ADMIN"
+  | "THEATRE_ADMIN"
+  | "THEATRE_OWNER"
+  | "THEATRE_MANAGER"
+  | "ASSISTANT_MANAGER"
+  | "SCREEN_MANAGER"
+  | "FLOOR_SUPERVISOR"
+  | "BOOKING_EXECUTIVE"
+  | "CASHIER"
+  | "SECURITY_SUPERVISOR"
+  | "EVENT_ORGANIZER"
+  | "EVENT_MANAGER"
+  | "FINANCE"
+  | "MARKETING"
+  | "STAFF"
+  | "CUSTOMER"
+  | string;
 
 export interface AuthenticatedUserPayload {
   userId: string;
   email: string;
   role: UserRoleType;
+  operationalRole?: string;
   name?: string;
   theatreId?: string;
   employeeId?: string;
+  assignedScreens?: string[];
+  assignedCounter?: string | null;
+  permissions?: string[];
 }
 
 declare global {

@@ -94,28 +94,41 @@ export class BookingService {
       }
     }
 
-    // Check database to ensure seats are not already BOOKED or actively locked by another user
+    // Check database to ensure seats are not already BOOKED, BLOCKED, or actively locked by another user
     const dbSeats = await prisma.showSeat.findMany({
-      where: { id: { in: showSeatIds }, showId }
+      where: {
+        OR: [{ id: { in: showSeatIds } }, { seatId: { in: showSeatIds } }],
+        showId
+      },
+      include: { seat: true }
     });
 
-    const alreadyBooked = dbSeats.filter(s => s.status === "BOOKED");
+    const blockedSeats = dbSeats.filter(
+      (s: any) => s.status === "BLOCKED" || s.seat?.status === "BLOCKED"
+    );
+    if (blockedSeats.length > 0) {
+      throw new ConflictError("One or more selected seats have been blocked by theatre management and cannot be booked.");
+    }
+
+    const alreadyBooked = dbSeats.filter((s) => s.status === "BOOKED" || s.status === "SOLD");
     if (alreadyBooked.length > 0) {
       throw new ConflictError("One or more selected seats have already been booked by another customer.");
     }
 
     const now = new Date();
     const lockedByOther = dbSeats.filter(
-      s => s.status === "LOCKED" && s.lockedUntil && s.lockedUntil > now && s.lockedBy !== userId
+      (s) => s.status === "LOCKED" && s.lockedUntil && s.lockedUntil > now && s.lockedBy !== userId
     );
     if (lockedByOther.length > 0) {
       throw new ConflictError("One or more selected seats are currently locked by another customer.");
     }
 
+    const targetShowSeatIds = dbSeats.length > 0 ? dbSeats.map((s) => s.id) : showSeatIds;
+
     // Distributed lock check using atomic Redis setnx
     const lockedKeys: string[] = [];
     try {
-      for (const ssId of showSeatIds) {
+      for (const ssId of targetShowSeatIds) {
         const key = `lock:show:${showId}:seat:${ssId}`;
         const acquired = await redis.setnx(key, userId, LOCK_TTL_SECONDS);
         if (!acquired) {
@@ -134,7 +147,7 @@ export class BookingService {
     // Persist lock in DB
     const lockedUntil = new Date(Date.now() + LOCK_TTL_SECONDS * 1000);
     await prisma.showSeat.updateMany({
-      where: { id: { in: showSeatIds }, showId, status: { not: "BOOKED" } },
+      where: { id: { in: targetShowSeatIds }, showId, status: { notIn: ["BOOKED", "BLOCKED"] } },
       data: {
         status: "LOCKED",
         lockedBy: userId,
@@ -156,7 +169,7 @@ export class BookingService {
   public async releaseSeats(showId: string, showSeatIds: string[], userId?: string) {
     if (!showSeatIds || showSeatIds.length === 0) return;
     for (const ssId of showSeatIds) {
-      await redis.del(`lock:show:${showId}:seat:${ssId}`).catch(() => {});
+      await redis.del(`lock:show:${showId}:seat:${ssId}`).catch(() => { });
     }
     await prisma.showSeat.updateMany({
       where: {
@@ -178,13 +191,13 @@ export class BookingService {
     showIdOrData:
       | string
       | {
-          showId?: string;
-          showSeatIds?: string[];
-          seatIds?: string[];
-          tickets?: Array<{ price: number; category?: string }>;
-          couponCode?: string;
-          musicianDonation?: boolean;
-        },
+        showId?: string;
+        showSeatIds?: string[];
+        seatIds?: string[];
+        tickets?: Array<{ price: number; category?: string }>;
+        couponCode?: string;
+        musicianDonation?: boolean;
+      },
     showSeatIds?: string[],
     couponCode?: string,
     musicianDonation?: boolean
@@ -403,16 +416,15 @@ export class BookingService {
         }).catch(() => []);
         const hasResilientConflict = seatIds.some((s: string) => BookingService.bookedSeatIds.has(s));
         if (alreadyBooked.length > 0 || hasResilientConflict) {
-          booking.status = "EXPIRED_REFUND_PENDING";
+          booking.status = "CANCELLED";
           BookingService.resilientBookings.set(bookingId, booking);
           // Seats were booked by another customer (e.g. seat lock expired before payment arrived)
           await tx.booking.update({
             where: { id: bookingId },
             data: {
-              status: "EXPIRED_REFUND_PENDING",
-              notes: "Seats were booked by another customer after seat lock expired. Refund queued."
+              status: "CANCELLED"
             }
-          }).catch(() => {});
+          }).catch(() => { });
           throw new ConflictError("One or more selected seats have already been booked by another customer. Automatic refund queued.");
         }
       }

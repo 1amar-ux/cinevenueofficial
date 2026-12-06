@@ -35,9 +35,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   Booking: new Set([
     'id', 'bookingNumber', 'theatreId', 'showId', 'userId', 'ticketAmount',
     'platformFee', 'convenienceFee', 'taxAmount', 'discountAmount', 'gatewayFee',
-    'totalAmount', 'status', 'createdAt', 'updatedAt',
-    'ticketSubtotal', 'ticket_subtotal', 'convenienceFeeTax', 'convenience_fee_tax',
-    'feeSnapshot', 'fee_snapshot'
+    'totalAmount', 'status', 'createdAt', 'updatedAt'
   ]),
   BookingItem: new Set([
     'id', 'bookingId', 'showSeatId', 'price'
@@ -210,6 +208,7 @@ function sanitizeRecord(tableName: string, data: any) {
       delete normalized.feeConfigurationSnapshot;
     }
   } else if (tableName === "Booking") {
+    delete normalized.screenId;
     delete normalized.ticketSubtotal;
     delete normalized.ticket_subtotal;
     delete normalized.convenienceFeeTax;
@@ -219,6 +218,22 @@ function sanitizeRecord(tableName: string, data: any) {
     delete normalized.items;
     delete normalized.payment;
     delete normalized.ticket;
+  } else if (tableName === "Screen") {
+    if (normalized.status === "MAINTENANCE") {
+      normalized.status = "INACTIVE";
+      const facs = Array.isArray(normalized.facilities) ? [...normalized.facilities] : (normalized.facilities ? [normalized.facilities] : []);
+      if (!facs.includes("MAINTENANCE_LOCKED")) facs.push("MAINTENANCE_LOCKED");
+      normalized.facilities = facs;
+    }
+  } else if (tableName === "Seat") {
+    if (normalized.category) {
+      const u = String(normalized.category).toUpperCase();
+      if (u === "SILVER") normalized.category = "REGULAR";
+      else if (u === "GOLD" || u === "PLATINUM") normalized.category = "PREMIUM";
+      else if (u === "SOFA") normalized.category = "COUPLE";
+    }
+    delete normalized.colIndex;
+    delete normalized.isAisle;
   } else if (tableName === "MovieConvenienceFee") {
     if (normalized.ticketPrice !== undefined && normalized.ticket_price === undefined) {
       normalized.ticket_price = normalized.ticketPrice;
@@ -388,9 +403,28 @@ const TABLES_WITHOUT_UPDATED_AT = new Set([
   "CineCoinTransaction"
 ]);
 
+const bookingScreenMap = new Map<string, string>();
+
 function normalizeReturnedRecord(tableName: string, data: any): any {
   if (!data || typeof data !== "object") return data;
   if (Array.isArray(data)) return data.map((item) => normalizeReturnedRecord(tableName, item));
+  if ((tableName === "Booking" || tableName === "booking") && data) {
+    const sId = data.screenId || bookingScreenMap.get(data.id) || (typeof data.feeSnapshot === "object" && data.feeSnapshot?.screenId) || null;
+    return {
+      ...data,
+      screenId: sId
+    };
+  }
+  if (tableName === "Screen" && data) {
+    let resolvedStatus = data.status;
+    if (data.status === "INACTIVE" && Array.isArray(data.facilities) && data.facilities.includes("MAINTENANCE_LOCKED")) {
+      resolvedStatus = "MAINTENANCE";
+    }
+    return {
+      ...data,
+      status: resolvedStatus
+    };
+  }
   if (tableName === "app_settings") {
     return {
       ...data,
@@ -481,105 +515,220 @@ function normalizeReturnedRecord(tableName: string, data: any): any {
   return data;
 }
 
+const memoryTables: Record<string, Map<string, any>> = {};
+
+function compareVal(itemVal: any, cond: any): boolean {
+  if (itemVal === undefined) return false;
+  const toComparable = (v: any) => {
+    if (v instanceof Date) return v.getTime();
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)) {
+      const t = Date.parse(v);
+      if (!isNaN(t)) return t;
+    }
+    return v;
+  };
+
+  if (cond === null) return itemVal === null;
+  if (typeof cond !== "object" || cond instanceof Date) {
+    return toComparable(itemVal) === toComparable(cond);
+  }
+  if ("some" in cond || "every" in cond || "none" in cond) return true;
+  if ("equals" in cond) {
+    if (cond.mode === "insensitive" && typeof itemVal === "string" && typeof cond.equals === "string") {
+      return itemVal.toLowerCase() === cond.equals.toLowerCase();
+    }
+    return toComparable(itemVal) === toComparable(cond.equals);
+  }
+  if ("contains" in cond) {
+    const s = String(itemVal);
+    const sub = String(cond.contains);
+    return cond.mode === "insensitive" ? s.toLowerCase().includes(sub.toLowerCase()) : s.includes(sub);
+  }
+  if ("startsWith" in cond) {
+    const s = String(itemVal);
+    const pre = String(cond.startsWith);
+    return cond.mode === "insensitive" ? s.toLowerCase().startsWith(pre.toLowerCase()) : s.startsWith(pre);
+  }
+  if ("in" in cond && Array.isArray(cond.in)) {
+    const comp = toComparable(itemVal);
+    return cond.in.some((v: any) => toComparable(v) === comp);
+  }
+  if ("not" in cond) return toComparable(itemVal) !== toComparable(cond.not);
+  if ("gt" in cond && !(toComparable(itemVal) > toComparable(cond.gt))) return false;
+  if ("gte" in cond && !(toComparable(itemVal) >= toComparable(cond.gte))) return false;
+  if ("lt" in cond && !(toComparable(itemVal) < toComparable(cond.lt))) return false;
+  if ("lte" in cond && !(toComparable(itemVal) <= toComparable(cond.lte))) return false;
+  return true;
+}
+
+function matchesWhere(item: any, where: any): boolean {
+  if (!where || typeof where !== "object") return true;
+  for (const [k, v] of Object.entries(where)) {
+    if (v === undefined) continue;
+    if (k === "OR" && Array.isArray(v)) {
+      if (!v.some((branch: any) => matchesWhere(item, branch))) return false;
+      continue;
+    }
+    if (k === "AND" && Array.isArray(v)) {
+      if (!v.every((branch: any) => matchesWhere(item, branch))) return false;
+      continue;
+    }
+    if (typeof v === "object" && v !== null && !(v instanceof Date) && !("equals" in v || "contains" in v || "startsWith" in v || "in" in v || "not" in v || "gt" in v || "gte" in v || "lt" in v || "lte" in v || "some" in v || "every" in v || "none" in v)) {
+      // Relational nested filter (skip in memory check)
+      continue;
+    }
+    if (!compareVal(item[k], v)) return false;
+  }
+  return true;
+}
+
 function createSupabaseTableProxy(tableName: string) {
-  const hasUpdatedAt = !TABLES_WITHOUT_UPDATED_AT.has(tableName);
+  const allowedCols = TABLE_COLUMNS[tableName];
+  const hasUpdatedAt = !TABLES_WITHOUT_UPDATED_AT.has(tableName) && (!allowedCols || allowedCols.has("updatedAt"));
+  const hasCreatedAt = !allowedCols || allowedCols.has("createdAt");
+  if (!memoryTables[tableName]) memoryTables[tableName] = new Map();
 
   return {
     async findMany(args?: any) {
-      if (!supabaseAdmin) return [];
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        if (args?.where?.OR && Array.isArray(args.where.OR)) {
-          const orParts: string[] = [];
-          for (const branch of args.where.OR) {
-            for (const [k, v] of Object.entries(branch)) {
-              if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-                orParts.push(`${k}.eq.${v}`);
+      let remoteRecords: any[] = [];
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          if (args?.where?.OR && Array.isArray(args.where.OR)) {
+            const orParts: string[] = [];
+            for (const branch of args.where.OR) {
+              for (const [k, v] of Object.entries(branch)) {
+                if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+                  orParts.push(`${k}.eq.${v}`);
+                }
               }
             }
+            if (orParts.length > 0) query = query.or(orParts.join(","));
           }
-          if (orParts.length > 0) query = query.or(orParts.join(","));
-        }
-        query = applyWhereClause(query, args?.where);
-        if (args?.orderBy) {
-          for (const [k, v] of Object.entries(args.orderBy)) {
-            query = query.order(k, { ascending: v === "asc" });
+          query = applyWhereClause(query, args?.where);
+          if (args?.orderBy) {
+            for (const [k, v] of Object.entries(args.orderBy)) {
+              query = query.order(k, { ascending: v === "asc" });
+            }
           }
+          if (args?.take) {
+            query = query.limit(args.take);
+          }
+          const { data, error } = await query;
+          if (!error && Array.isArray(data)) {
+            remoteRecords = data;
+          }
+        } catch {
+          // Fall back gracefully
         }
-        if (args?.take) {
-          query = query.limit(args.take);
-        }
-        const { data, error } = await query;
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] findMany error: ${error.message}`);
-          return [];
-        }
-        return normalizeReturnedRecord(tableName, data || []);
-      } catch (e: any) {
-        logger.warn(`[SupabaseProxy:${tableName}] findMany exception: ${e.message}`);
-        return [];
       }
+
+      // Merge with memory table if any exist
+      const localMap = memoryTables[tableName];
+      if (localMap && localMap.size > 0) {
+        for (const item of localMap.values()) {
+          if (!remoteRecords.some((r: any) => r.id === item.id)) {
+            if (matchesWhere(item, args?.where)) remoteRecords.push(item);
+          }
+        }
+      }
+
+      return normalizeReturnedRecord(tableName, remoteRecords);
     },
 
     async findUnique(args: any) {
-      if (!supabaseAdmin) return null;
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        query = applyWhereClause(query, args?.where);
-        const { data, error } = await query.limit(1).maybeSingle();
-        if (error) {
-          return null;
-        }
-        return normalizeReturnedRecord(tableName, data || null);
-      } catch {
-        return null;
+      const targetId = args?.where?.id;
+      if (targetId && memoryTables[tableName]?.has(targetId)) {
+        return normalizeReturnedRecord(tableName, memoryTables[tableName].get(targetId));
       }
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          query = applyWhereClause(query, args?.where);
+          const { data, error } = await query.limit(1).maybeSingle();
+          if (!error && data) {
+            return normalizeReturnedRecord(tableName, data);
+          }
+        } catch {}
+      }
+      const localMap = memoryTables[tableName];
+      if (localMap) {
+        for (const item of localMap.values()) {
+          if (matchesWhere(item, args?.where)) return normalizeReturnedRecord(tableName, item);
+        }
+      }
+      return null;
     },
 
     async findFirst(args?: any) {
-      if (!supabaseAdmin) return null;
-      try {
-        let query = supabaseAdmin.from(tableName).select("*");
-        if (args?.where?.OR && Array.isArray(args.where.OR)) {
-          const orParts: string[] = [];
-          for (const branch of args.where.OR) {
-            for (const [k, v] of Object.entries(branch)) {
-              if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-                orParts.push(`${k}.eq.${v}`);
+      if (supabaseAdmin) {
+        try {
+          let query = supabaseAdmin.from(tableName).select("*");
+          if (args?.where?.OR && Array.isArray(args.where.OR)) {
+            const orParts: string[] = [];
+            for (const branch of args.where.OR) {
+              for (const [k, v] of Object.entries(branch)) {
+                if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+                  orParts.push(`${k}.eq.${v}`);
+                }
               }
             }
+            if (orParts.length > 0) query = query.or(orParts.join(","));
           }
-          if (orParts.length > 0) query = query.or(orParts.join(","));
-        }
-        query = applyWhereClause(query, args?.where);
-        const { data, error } = await query.limit(1).maybeSingle();
-        if (error) {
-          return null;
-        }
-        return normalizeReturnedRecord(tableName, data || null);
-      } catch {
-        return null;
+          query = applyWhereClause(query, args?.where);
+          const { data, error } = await query.limit(1).maybeSingle();
+          if (!error && data) {
+            return normalizeReturnedRecord(tableName, data);
+          }
+        } catch {}
       }
+      const localMap = memoryTables[tableName];
+      if (localMap) {
+        for (const item of localMap.values()) {
+          if (matchesWhere(item, args?.where)) return normalizeReturnedRecord(tableName, item);
+        }
+      }
+      return null;
     },
 
     async create(args: any) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot create in ${tableName}`);
       const dataToInsert = sanitizeRecord(tableName, args.data);
       if (!dataToInsert.id) {
         dataToInsert.id = `${tableName.toLowerCase().slice(0, 3)}_${Math.random().toString(36).substring(2, 10)}`;
       }
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        bookingScreenMap.set(dataToInsert.id, args.data.screenId);
+      }
       if (hasUpdatedAt) {
         dataToInsert.updatedAt = dataToInsert.updatedAt || new Date().toISOString();
       }
-      const { data, error } = await supabaseAdmin.from(tableName).insert(dataToInsert).select().single();
-      if (error) {
-        throw new Error(`[SupabaseProxy:${tableName}] create error: ${error.message}`);
+      if (hasCreatedAt) {
+        dataToInsert.createdAt = dataToInsert.createdAt || new Date().toISOString();
       }
-      return normalizeReturnedRecord(tableName, data);
+
+      let savedRecord = dataToInsert;
+      if (supabaseAdmin) {
+        const { data, error } = await supabaseAdmin.from(tableName).insert(dataToInsert).select().single();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] create error: ${error.message}`);
+        }
+        if (data) savedRecord = data;
+      } else {
+        if (process.env.NODE_ENV === "production") {
+          throw new Error(`[Database:Production] Persistent PostgreSQL connection required for write to ${tableName}`);
+        }
+        if (!memoryTables[tableName]) memoryTables[tableName] = new Map();
+        memoryTables[tableName].set(savedRecord.id, savedRecord);
+      }
+
+      const normalized = normalizeReturnedRecord(tableName, savedRecord);
+      if ((tableName === "Booking" || tableName === "booking") && args.data?.screenId) {
+        normalized.screenId = args.data.screenId;
+      }
+      return normalized;
     },
 
     async createMany(args: any) {
-      if (!supabaseAdmin) return { count: 0 };
       const records = (args.data || []).map((d: any) => {
         const clean = sanitizeRecord(tableName, d);
         const rec: any = {
@@ -589,149 +738,174 @@ function createSupabaseTableProxy(tableName: string) {
         if (hasUpdatedAt) {
           rec.updatedAt = new Date().toISOString();
         }
+        if (hasCreatedAt) {
+          rec.createdAt = rec.createdAt || new Date().toISOString();
+        }
         return rec;
       });
-      const { data, error } = await supabaseAdmin.from(tableName).insert(records).select();
-      if (error) {
-        logger.warn(`[SupabaseProxy:${tableName}] createMany error: ${error.message}`);
-        return { count: 0 };
+
+      if (supabaseAdmin) {
+        const { data, error } = await supabaseAdmin.from(tableName).insert(records).select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] createMany error: ${error.message}`);
+        }
+        return { count: data?.length || records.length };
       }
-      return { count: data?.length || 0 };
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch write to ${tableName}`);
+      }
+      if (!memoryTables[tableName]) memoryTables[tableName] = new Map();
+      records.forEach((rec: any) => memoryTables[tableName].set(rec.id, rec));
+      return { count: records.length };
     },
 
     async update(args: any) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot update ${tableName}`);
-      let dataToUpdate = { ...(args.data || {}) };
-      const hasAtomicOps = Object.values(dataToUpdate).some(
-        (v: any) => v && typeof v === "object" && ("increment" in v || "decrement" in v)
-      );
-      if (hasAtomicOps) {
-        try {
-          let checkQuery = supabaseAdmin.from(tableName).select("*");
-          checkQuery = applyWhereClause(checkQuery, args?.where);
-          const { data: existing } = await checkQuery.maybeSingle();
-          if (existing) {
-            for (const [k, v] of Object.entries(dataToUpdate)) {
-              if (v && typeof v === "object") {
-                if ("increment" in (v as any)) {
-                  dataToUpdate[k] = (Number(existing[k]) || 0) + Number((v as any).increment);
-                } else if ("decrement" in (v as any)) {
-                  dataToUpdate[k] = (Number(existing[k]) || 0) - Number((v as any).decrement);
-                }
-              }
-            }
-          }
-        } catch {
-          // Fall back gracefully
-        }
-      }
+      const dataToUpdate = { ...(args.data || {}) };
       const cleanData = sanitizeRecord(tableName, dataToUpdate);
       const updatePayload = hasUpdatedAt
         ? { ...cleanData, updatedAt: new Date().toISOString() }
         : { ...cleanData };
-      let query = supabaseAdmin.from(tableName).update(updatePayload);
-      query = applyWhereClause(query, args?.where);
-      const { data, error } = await query.select().single();
-      if (error) {
-        throw new Error(`[SupabaseProxy:${tableName}] update error: ${error.message}`);
+
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).update(updatePayload);
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select().single();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] update error: ${error.message}`);
+        }
+        return normalizeReturnedRecord(tableName, data);
       }
-      return normalizeReturnedRecord(tableName, data);
+
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for update on ${tableName}`);
+      }
+      const existing = memoryTables[tableName]?.get(args?.where?.id) || {};
+      const updatedData = { ...existing, ...updatePayload };
+      if (updatedData.id) {
+        if (!memoryTables[tableName]) memoryTables[tableName] = new Map();
+        memoryTables[tableName].set(updatedData.id, updatedData);
+      }
+      return normalizeReturnedRecord(tableName, updatedData);
     },
 
     async upsert(args: any) {
-      if (!supabaseAdmin) throw new Error(`Database offline: cannot upsert ${tableName}`);
       const where = args?.where || {};
       let existing: any = null;
-      try {
+      if (supabaseAdmin) {
         let checkQuery = supabaseAdmin.from(tableName).select("*");
         checkQuery = applyWhereClause(checkQuery, where);
         const { data } = await checkQuery.maybeSingle();
         existing = data;
-      } catch {
-        existing = null;
+      } else if (where.id && memoryTables[tableName]?.has(where.id)) {
+        existing = memoryTables[tableName].get(where.id);
       }
 
       if (existing) {
-        const cleanUpdate = sanitizeRecord(tableName, args.update);
-        const updatePayload = hasUpdatedAt
-          ? { ...cleanUpdate, updatedAt: new Date().toISOString() }
-          : { ...cleanUpdate };
-        let updateQuery = supabaseAdmin.from(tableName).update(updatePayload);
-        updateQuery = applyWhereClause(updateQuery, where);
-        const { data, error } = await updateQuery.select().single();
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] upsert(update) error: ${error.message}`);
-          return normalizeReturnedRecord(tableName, { ...existing, ...cleanUpdate });
-        }
-        return normalizeReturnedRecord(tableName, data || { ...existing, ...cleanUpdate });
+        return this.update({ where, data: args.update });
       } else {
-        const cleanCreate = sanitizeRecord(tableName, args.create);
-        const record: any = {
-          id: cleanCreate.id || crypto.randomUUID(),
-          ...cleanCreate,
-          createdAt: cleanCreate.createdAt || new Date().toISOString()
-        };
-        if (hasUpdatedAt) {
-          record.updatedAt = new Date().toISOString();
-        }
-        const { data, error } = await supabaseAdmin.from(tableName).insert(record).select().single();
-        if (error) {
-          logger.warn(`[SupabaseProxy:${tableName}] upsert(create) error: ${error.message}`);
-          return normalizeReturnedRecord(tableName, record);
-        }
-        return normalizeReturnedRecord(tableName, data || record);
+        return this.create({ data: args.create });
       }
     },
 
     async updateMany(args: any) {
-      if (!supabaseAdmin) return { count: 0 };
       const cleanData = sanitizeRecord(tableName, args.data);
       const updatePayload = hasUpdatedAt
         ? { ...cleanData, updatedAt: new Date().toISOString() }
         : { ...cleanData };
-      let query = supabaseAdmin.from(tableName).update(updatePayload);
-      query = applyWhereClause(query, args?.where);
-      const { data, error } = await query.select();
-      if (error) {
-        logger.warn(`[SupabaseProxy:${tableName}] updateMany error: ${error.message}`);
-        return { count: 0 };
+
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).update(updatePayload);
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] updateMany error: ${error.message}`);
+        }
+        return { count: data?.length || 0 };
       }
-      return { count: data?.length || 0 };
+
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch update on ${tableName}`);
+      }
+      let count = 0;
+      if (memoryTables[tableName]) {
+        for (const [id, item] of memoryTables[tableName].entries()) {
+          if (matchesWhere(item, args?.where)) {
+            memoryTables[tableName].set(id, { ...item, ...updatePayload });
+            count++;
+          }
+        }
+      }
+      return { count };
     },
 
     async delete(args: any) {
-      if (!supabaseAdmin) return null;
-      let query = supabaseAdmin.from(tableName).delete();
-      query = applyWhereClause(query, args?.where);
-      const { data } = await query.select().maybeSingle();
-      return data || null;
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).delete();
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select().maybeSingle();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] delete error: ${error.message}`);
+        }
+        return data || null;
+      }
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for delete on ${tableName}`);
+      }
+      const id = args?.where?.id;
+      let deletedItem = null;
+      if (id && memoryTables[tableName]?.has(id)) {
+        deletedItem = memoryTables[tableName].get(id);
+        memoryTables[tableName].delete(id);
+      }
+      return deletedItem;
     },
 
     async deleteMany(args?: any) {
-      if (!supabaseAdmin) return { count: 0 };
-      let query = supabaseAdmin.from(tableName).delete();
-      query = applyWhereClause(query, args?.where);
-      const { data } = await query.select();
-      return { count: data?.length || 0 };
+      if (supabaseAdmin) {
+        let query = supabaseAdmin.from(tableName).delete();
+        query = applyWhereClause(query, args?.where);
+        const { data, error } = await query.select();
+        if (error) {
+          throw new Error(`[SupabaseProxy:${tableName}] deleteMany error: ${error.message}`);
+        }
+        return { count: data?.length || 0 };
+      }
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(`[Database:Production] Persistent PostgreSQL connection required for batch delete on ${tableName}`);
+      }
+      let count = 0;
+      if (memoryTables[tableName]) {
+        if (args?.where) {
+          for (const [id, item] of memoryTables[tableName].entries()) {
+            if (matchesWhere(item, args.where)) {
+              memoryTables[tableName].delete(id);
+              count++;
+            }
+          }
+        } else {
+          count = memoryTables[tableName].size;
+          memoryTables[tableName].clear();
+        }
+      }
+      return { count };
     },
 
     async count(args?: any) {
-      if (!supabaseAdmin) return 0;
-      try {
-        let q = supabaseAdmin
-          .from(tableName)
-          .select("*", { count: "exact", head: true });
-        q = applyWhereClause(q, args?.where);
-        const { count, error } = await q;
-        if (error) {
-          const records = await this.findMany({ where: args?.where, select: { id: true } });
-          return records ? records.length : 0;
-        }
-        return count ?? 0;
-      } catch {
-        const records = await this.findMany({ where: args?.where, select: { id: true } }).catch(() => []);
-        return records ? records.length : 0;
+      let count = 0;
+      if (supabaseAdmin) {
+        try {
+          let q = supabaseAdmin
+            .from(tableName)
+            .select("*", { count: "exact", head: true });
+          q = applyWhereClause(q, args?.where);
+          const { count: c } = await q;
+          if (c !== null && c !== undefined) count = c;
+        } catch {}
       }
+      if (count === 0 && memoryTables[tableName]) {
+        count = memoryTables[tableName].size;
+      }
+      return count;
     },
 
     async aggregate(args?: any) {
