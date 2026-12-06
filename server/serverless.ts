@@ -130,12 +130,27 @@ function persistServerlessState(enabled: boolean, message?: string) {
 syncServerlessStateFromDisk();
 
 let expressApp: any = null;
+let expressInitDiagnostic: string | null = null;
+
+function summarizeInitError(err: any): string {
+  const raw = String(err?.message || err || "");
+  const missingKeys: string[] = [];
+  for (const key of ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"]) {
+    if (raw.includes(key)) missingKeys.push(key);
+  }
+  if (missingKeys.length > 0) {
+    return `Server configuration incomplete (${missingKeys.join(", ")})`;
+  }
+  return "Server application initialization failed. Please try again later.";
+}
 
 function getExpressApp() {
   if (!expressApp) {
     try {
       expressApp = createApp();
+      expressInitDiagnostic = null;
     } catch (err: any) {
+      expressInitDiagnostic = summarizeInitError(err);
       console.error("[Vercel Gateway] Express initialization error:", err);
     }
   }
@@ -1281,9 +1296,12 @@ export default async function handler(req: any, res: any) {
   try {
     const app = getExpressApp();
     if (!app) {
-      return res.status(500).json({
+      return res.status(503).json({
         success: false,
-        error: { code: "EXPRESS_INIT_FAILED", message: "Failed to initialize server application" }
+        error: {
+          code: "EXPRESS_INIT_FAILED",
+          message: expressInitDiagnostic || "Server application initialization failed. Please verify backend configuration."
+        }
       });
     }
     return new Promise((resolve, reject) => {

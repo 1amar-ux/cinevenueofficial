@@ -1075,8 +1075,8 @@ export const MovieProductionProposalForm: React.FC<MovieProductionProposalFormPr
                     onClick={() => setPreferredContactMethod(method)}
                     className={`py-2.5 px-4 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
                       isSelected
-                        ? 'bg-gold/20 border-gold text-gold shadow-sm shadow-gold/20'
-                        : 'bg-white/5 border-white/10 text-white/60 hover:text-white hover:border-white/20'
+                        ? 'bg-[#D9B43B] dark:bg-gold/20 border-[#D9B43B] dark:border-gold text-[#19283D] dark:text-gold shadow-sm dark:shadow-gold/20'
+                        : 'bg-white dark:bg-white/5 border-[#DCE3ED] dark:border-white/10 text-[#19283D] dark:text-white/60 hover:bg-[#F3F6FA] dark:hover:bg-white/10 dark:hover:text-white dark:hover:border-white/20'
                     }`}
                   >
                     <span>{method}</span>

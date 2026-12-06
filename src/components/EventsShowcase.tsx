@@ -958,7 +958,7 @@ export default function EventsShowcase({
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white p-0.5 rounded cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 hover:text-[#19283D] dark:hover:text-white p-0.5 rounded cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -972,13 +972,13 @@ export default function EventsShowcase({
             type="button"
             onClick={() => setIsFilterDrawerOpen(true)}
             id="event-filter-button"
-            className="px-4.5 py-2.5 rounded-xl bg-[#0F1015] hover:bg-[#161720] border-2 border-gold/70 hover:border-gold text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2.5 transition-all shadow-md shadow-gold/10 hover:shadow-gold/25 cursor-pointer active:scale-95 group shrink-0"
+            className="btn-secondary px-4.5 py-2.5 rounded-xl bg-white dark:bg-[#0F1015] hover:bg-[#F3F6FA] dark:hover:bg-[#161720] border border-[#DCE3ED] dark:border-2 dark:border-gold/70 dark:hover:border-gold text-[#19283D] dark:text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2.5 transition-all shadow-sm dark:shadow-md dark:shadow-gold/10 dark:hover:shadow-gold/25 cursor-pointer active:scale-95 group shrink-0"
             title="Open comprehensive event filters"
           >
-            <SlidersHorizontal className="w-4 h-4 text-gold group-hover:rotate-90 transition-transform duration-300 stroke-[2.5]" />
-            <span className="font-extrabold text-white group-hover:text-gold transition-colors">Filters</span>
+            <SlidersHorizontal className="w-4 h-4 text-[#8B6124] dark:text-gold group-hover:rotate-90 transition-transform duration-300 stroke-[2.5]" />
+            <span className="font-extrabold text-[#19283D] dark:text-white group-hover:text-[#19283D] dark:group-hover:text-gold transition-colors">Filters</span>
             {activeFilterCount > 0 && (
-              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-black bg-gold text-black font-mono shadow-xs animate-pulse">
+              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-black bg-[#D9B43B] dark:bg-gold text-[#19283D] dark:text-black font-mono shadow-xs animate-pulse">
                 {activeFilterCount}
               </span>
             )}
@@ -988,9 +988,9 @@ export default function EventsShowcase({
           <button
             type="button"
             onClick={() => setShowOrganizerHub(true)}
-            className="px-4 py-2.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/40 text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-sm shrink-0"
+            className="px-4 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-500/15 hover:bg-purple-100 dark:hover:bg-purple-500/25 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-500/40 text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-sm shrink-0"
           >
-            <QrCode className="w-4 h-4 text-purple-400" />
+            <QrCode className="w-4 h-4 text-purple-700 dark:text-purple-400" />
             <span className="hidden sm:inline">Organizer Hub & Gate Terminal</span>
             <span className="sm:hidden">Organizer Hub</span>
           </button>

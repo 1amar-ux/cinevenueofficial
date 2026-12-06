@@ -13,6 +13,32 @@ export class AuthController {
     res.cookie("cine_refresh_token", tokens.refreshToken, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000 });
   };
 
+  public initiateSignup = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await authService.initiateSignup(req.body);
+      auditEntryLogService.recordAuthEvent({
+        activity: "SIGNUP_OTP_DISPATCHED",
+        status: "SUCCESS",
+        actorEmail: req.body?.email,
+        actorRole: "CUSTOMER",
+        details: `Signup verification OTP dispatched for ${req.body?.email || "unknown"}`,
+        req
+      });
+      return res.json(result);
+    } catch (error: any) {
+      auditEntryLogService.recordAuthEvent({
+        activity: "SIGNUP_OTP_DISPATCHED",
+        status: "FAILED",
+        severity: "WARNING",
+        actorEmail: req.body?.email,
+        actorRole: "CUSTOMER",
+        details: `Signup verification initiation failed for ${req.body?.email || "unknown"}: ${error.message}`,
+        req
+      });
+      next(error);
+    }
+  };
+
   public register = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = await authService.register(req.body);
@@ -329,7 +355,11 @@ export class AuthController {
     try {
       const identifier = String(req.body.identifier || req.body.email || req.body.mobile || "");
       const type = String(req.body.type || "VERIFY_ACCOUNT");
-      const result = await authService.sendOtp(identifier, type);
+      const result = await authService.sendOtp(identifier, type, {
+        email: req.body.email,
+        mobile: req.body.mobile,
+        name: req.body.name
+      });
       auditEntryLogService.recordAuthEvent({
         activity: "OTP_DISPATCHED",
         status: "SUCCESS",
@@ -345,8 +375,8 @@ export class AuthController {
 
   public verifyOtp = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { identifier, otp } = req.body;
-      const result = await authService.verifyOtp(identifier, otp);
+      const { identifier, otp, challengeToken } = req.body;
+      const result = await authService.verifyOtp(identifier, otp, challengeToken);
       auditEntryLogService.recordAuthEvent({
         activity: "OTP_VERIFIED",
         status: "SUCCESS",

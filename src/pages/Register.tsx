@@ -4,6 +4,7 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import api from "../services/api";
 import { AuthContext } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { GlassyOtpVerification } from "../components/GlassyOtpVerification";
 
 export default function Register() {
   const { signInWithGoogle, login } = useContext(AuthContext);
@@ -15,10 +16,13 @@ export default function Register() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [challengeToken, setChallengeToken] = useState("");
+  const [otpDevCode, setOtpDevCode] = useState("");
   const navigate = useNavigate();
 
   const validatePassword = (pass: string) => {
-    return pass && pass.length >= 6;
+    return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(pass || "");
   };
 
   const handleRegister = async () => {
@@ -35,12 +39,12 @@ export default function Register() {
         return;
       }
       const cleanMobile = mobile.replace(/[\s\-()]/g, "");
-      if (cleanMobile && !/^\+?[0-9]{10,15}$/.test(cleanMobile)) {
-        setError("Please provide a valid 10-digit mobile number (e.g. 9876543210 or +919876543210).");
+      if (!cleanMobile || !/^\+?[1-9]\d{7,14}$/.test(cleanMobile)) {
+        setError("Please provide a valid mobile number (e.g. 9876543210 or +919876543210).");
         return;
       }
       if (!validatePassword(password)) {
-        setError("Password must be at least 6 characters long.");
+        setError("Password must be at least 8 characters and include uppercase, lowercase, number, and symbol.");
         return;
       }
       if (password !== confirmPassword) {
@@ -49,30 +53,67 @@ export default function Register() {
       }
 
       setLoading(true);
+      const emailLower = email.trim().toLowerCase();
+      const initRes = await api.post("/auth/signup/initiate", {
+        name: name.trim(),
+        email: emailLower,
+        mobile: cleanMobile,
+        password,
+        confirmPassword
+      }, { timeout: 45000 });
+
+      setChallengeToken(initRes.data?.challengeToken || "");
+      setOtpDevCode(initRes.data?.code || initRes.data?.devCode || "");
+      setSuccess(initRes.data?.message || `Verification OTP sent to ${initRes.data?.destination || emailLower}.`);
+      setOtpStep(true);
+    } catch (err: any) {
+      console.error(err);
+      setError(
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        (err.message === "Network Error" ? "Unable to reach CineVenue server. Please check your connection." : err.message) ||
+        "Registration initiation failed"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeVerifiedRegistration = async (otpVerificationToken?: string) => {
+    try {
+      setLoading(true);
+      setError("");
+      const cleanMobile = mobile.replace(/[\s\-()]/g, "");
       const res = await api.post("/auth/register", {
         name: name.trim(),
         email: email.trim().toLowerCase(),
         mobile: cleanMobile || undefined,
         password,
-        confirmPassword
-      });
+        confirmPassword,
+        otpVerificationToken
+      }, { timeout: 45000 });
 
       const token = res.data?.token || res.data?.data?.tokens?.accessToken;
+      const refreshToken = res.data?.data?.tokens?.refreshToken;
       if (token) {
         localStorage.setItem("cine_access_token", token);
         localStorage.setItem("cine_auth_token", token);
+      }
+      if (refreshToken) {
+        localStorage.setItem("cine_refresh_token", refreshToken);
       }
       if (res.data?.data?.user && login) {
         login(res.data.data.user, token);
       }
 
-      setSuccess("Account created successfully! Redirecting...");
+      setSuccess("Account verified and created successfully! Redirecting...");
       setTimeout(() => {
         navigate("/");
-      }, 1000);
+      }, 900);
     } catch (err: any) {
       console.error(err);
-      setError(err.response?.data?.error?.message || err.response?.data?.message || "Registration failed or server error");
+      setError(err.response?.data?.error?.message || err.response?.data?.message || "Registration failed");
+      setOtpStep(false);
     } finally {
       setLoading(false);
     }
@@ -85,11 +126,12 @@ export default function Register() {
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate(-1)}
           sx={{
-            color: "#F84464",
-            borderColor: "#F84464",
+            backgroundColor: "var(--cv-btn-secondary-bg)",
+            color: "var(--cv-btn-secondary-text)",
+            borderColor: "var(--cv-btn-secondary-border)",
             "&:hover": {
-              borderColor: "#df3553",
-              backgroundColor: "rgba(248, 68, 100, 0.08)",
+              borderColor: "var(--cv-btn-secondary-border)",
+              backgroundColor: "var(--cv-btn-secondary-hover)",
             },
           }}
           variant="outlined"
@@ -97,7 +139,15 @@ export default function Register() {
           Back
         </Button>
       </Box>
-      <Paper sx={{ p: 4, borderRadius: 2 }}>
+      <Paper
+        sx={{
+          p: 4,
+          borderRadius: 2,
+          backgroundColor: "var(--cv-card)",
+          color: "var(--cv-text-primary)",
+          border: "1px solid var(--cv-border)",
+        }}
+      >
         <Typography variant="h4" sx={{ fontWeight: "bold" }} align="center" gutterBottom>
           Create Account
         </Typography>
@@ -108,84 +158,124 @@ export default function Register() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         {success && <Alert severity="success" sx={{ mb: 2 }}>{success}</Alert>}
 
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Full Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Email Address"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Mobile Number"
-          placeholder="+91 9876543210"
-          value={mobile}
-          onChange={(e) => setMobile(e.target.value)}
-          required
-        />
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          helperText="Min 8 characters with uppercase, lowercase, number & symbol"
-          required
-        />
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Confirm Password"
-          type="password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          required
-        />
+        {otpStep ? (
+          <Box sx={{ mt: 2 }}>
+            <GlassyOtpVerification
+              embedded={true}
+              type="SIGNUP"
+              identifier={email.trim().toLowerCase()}
+              email={email.trim().toLowerCase()}
+              mobile={mobile.replace(/[\s\-()]/g, "")}
+              name={name.trim()}
+              challengeToken={challengeToken}
+              initialDevCode={otpDevCode}
+              onSuccess={(data) => completeVerifiedRegistration(data.otpVerificationToken)}
+              onCancel={() => {
+                setOtpStep(false);
+                setError("");
+                setSuccess("");
+              }}
+              title="Verify Account"
+              subtitle="Enter the 4-digit code to finish creating your account"
+            />
+          </Box>
+        ) : (
+          <>
+            <TextField
+              fullWidth
+              margin="normal"
+              label="Full Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+            <TextField
+              fullWidth
+              margin="normal"
+              label="Email Address"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <TextField
+              fullWidth
+              margin="normal"
+              label="Mobile Number"
+              placeholder="+91 9876543210"
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              required
+            />
+            <TextField
+              fullWidth
+              margin="normal"
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              helperText="Min 8 characters with uppercase, lowercase, number & symbol"
+              required
+            />
+            <TextField
+              fullWidth
+              margin="normal"
+              label="Confirm Password"
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
 
-        <Button
-          variant="contained"
-          fullWidth
-          size="large"
-          disabled={loading}
-          onClick={handleRegister}
-          sx={{ mt: 3, backgroundColor: "#F84464", "&:hover": { backgroundColor: "#df3553" } }}
-        >
-          {loading ? "Creating Account..." : "Register"}
-        </Button>
+            <Button
+              variant="contained"
+              fullWidth
+              size="large"
+              disabled={loading}
+              onClick={handleRegister}
+              sx={{
+                mt: 3,
+                backgroundColor: "var(--cv-btn-primary-bg)",
+                color: "var(--cv-btn-primary-text)",
+                fontWeight: 800,
+                "&:hover": { backgroundColor: "var(--cv-btn-primary-hover)" },
+                "&:active": { backgroundColor: "var(--cv-btn-primary-active)" },
+                "&.Mui-disabled": {
+                  backgroundColor: "var(--cv-btn-disabled-bg)",
+                  color: "var(--cv-btn-disabled-text)",
+                },
+              }}
+            >
+              {loading ? "Sending Verification OTP..." : "Create Account"}
+            </Button>
 
-        <Button
-          variant="outlined"
-          fullWidth
-          size="large"
-          onClick={async () => {
-            try {
-              setError("");
-              await signInWithGoogle?.();
-            } catch (gErr: any) {
-              setError(gErr?.message || "Google Sign-In is unavailable. Please use Email and Password.");
-            }
-          }}
-          sx={{
-            mt: 2,
-            borderColor: "var(--cv-border)",
-            color: "var(--cv-text-primary)",
-            "&:hover": { borderColor: "#D4AF37", backgroundColor: "rgba(212,175,55,0.08)" }
-          }}
-        >
-          Continue with Google
-        </Button>
+            <Button
+              variant="outlined"
+              fullWidth
+              size="large"
+              onClick={async () => {
+                try {
+                  setError("");
+                  await signInWithGoogle?.();
+                } catch (gErr: any) {
+                  setError(gErr?.message || "Google Sign-In is unavailable. Please use Email and Password.");
+                }
+              }}
+              sx={{
+                mt: 2,
+                backgroundColor: "var(--cv-btn-secondary-bg)",
+                borderColor: "var(--cv-btn-secondary-border)",
+                color: "var(--cv-btn-secondary-text)",
+                "&:hover": {
+                  borderColor: "var(--cv-btn-secondary-border)",
+                  backgroundColor: "var(--cv-btn-secondary-hover)",
+                },
+              }}
+            >
+              Continue with Google
+            </Button>
+          </>
+        )}
 
         <Box sx={{ mt: 3, textAlign: "center" }}>
           <Typography variant="body2" color="text.secondary">
@@ -193,7 +283,7 @@ export default function Register() {
             <Button
               variant="text"
               onClick={() => navigate("/login")}
-              sx={{ color: "#D4AF37", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
+              sx={{ color: "var(--cv-link-gold)", fontWeight: "bold", textTransform: "none", p: 0, minWidth: "auto" }}
             >
               Sign In
             </Button>

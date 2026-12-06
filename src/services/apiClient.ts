@@ -66,8 +66,10 @@ class ApiClient {
       (response) => response,
       async (error: AxiosError) => {
         const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
+        const reqUrl = String(originalRequest?.url || "");
+        const skipRefresh = /\/auth\/(login|register|signup\/initiate|send-otp|verify-otp|forgot-password|reset-password|refresh)/.test(reqUrl);
 
-        if (error.response?.status === 401 && !originalRequest._retry && typeof window !== "undefined") {
+        if (error.response?.status === 401 && !originalRequest._retry && !skipRefresh && typeof window !== "undefined") {
           originalRequest._retry = true;
           try {
             const storedRefreshToken = localStorage.getItem("cine_refresh_token") || localStorage.getItem("refreshToken");

@@ -5,7 +5,8 @@ import axios from "axios";
 import { prisma } from "../../config/database";
 import { env } from "../../config/env";
 import { supabaseAdmin, isSupabaseAdminConfigured } from "../../config/supabaseAdmin";
-import { ConflictError, UnauthorizedError, NotFoundError, ValidationError } from "../../shared/errors";
+import { ConflictError, UnauthorizedError, NotFoundError, ValidationError, AppError } from "../../shared/errors";
+import { redis } from "../../config/redis";
 import { logger } from "../../shared/logger";
 import { sendPasswordResetOtpEmail } from "../../services/emailService";
 
@@ -102,6 +103,8 @@ interface ResilientResetToken {
   tokenHash: string;
   userId?: string;
   email?: string;
+  mobile?: string;
+  identifier?: string;
   expiresAt: string;
   usedAt?: Date | null;
 }
@@ -118,6 +121,16 @@ interface ResilientOtpRecord {
   attempts: number;
 }
 const resilientOtpRecords = new Map<string, ResilientOtpRecord>();
+const consumedOtpChallengeJtis = new Set<string>();
+const consumedSignupVerificationJtis = new Set<string>();
+
+function normalizeMobileParts(rawMobile?: string | null) {
+  const trimmed = (rawMobile || "").trim();
+  const digitsOnly = trimmed.replace(/\D/g, "");
+  const phone10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
+  const cleanMobile = phone10 ? (phone10.length === 10 ? phone10 : trimmed) : null;
+  return { rawMobile: trimmed, digitsOnly, phone10, cleanMobile };
+}
 
 function isDbConnectionError(err: any): boolean {
   if (!err) return false;
@@ -183,67 +196,138 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
-  public async register(data: { email: string; password: string; name: string; mobile?: string }) {
-    const emailLower = data.email.toLowerCase().trim();
-    const rawMobile = (data.mobile || "").trim();
-    const digitsOnly = rawMobile.replace(/\D/g, "");
-    const phone10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
-    const cleanMobile = phone10 ? (phone10.length === 10 ? phone10 : rawMobile) : null;
+  private async ensureUniqueRegistrationContact(emailLower: string, rawMobileInput?: string | null) {
+    const { rawMobile, phone10, cleanMobile } = normalizeMobileParts(rawMobileInput);
 
-    try {
-      // 1. Safe pre-check for existing email in database
-      const existingEmail = await prisma.user.findFirst({
-        where: { email: emailLower }
-      }).catch((e: any) => {
+    // 1. Safe concurrent pre-check for existing email & mobile in database
+    const emailQuery = prisma.user
+      .findFirst({
+        where: { email: { equals: emailLower, mode: "insensitive" } }
+      })
+      .catch((e: any) => {
         logger.warn(`findUnique email check notice: ${e.message}`);
         return null;
       });
 
-      if (existingEmail) {
+    const mobileQuery =
+      phone10 && phone10.length >= 10
+        ? prisma.user
+            .findFirst({
+              where: {
+                OR: [
+                  { mobile: rawMobile },
+                  { mobile: phone10 },
+                  { mobile: `+91${phone10}` },
+                  { mobile: `91${phone10}` },
+                  { mobile: `0${phone10}` }
+                ]
+              }
+            })
+            .catch((e: any) => {
+              logger.warn(`findFirst mobile check notice: ${e.message}`);
+              return null;
+            })
+        : Promise.resolve(null);
+
+    const [existingEmail, existingMobile] = await Promise.all([emailQuery, mobileQuery]);
+
+    if (existingEmail) {
+      throw new ConflictError("An account with this email address already exists. Please sign in instead.");
+    }
+
+    if (existingMobile) {
+      const exEmail = String((existingMobile as any).email || "").toLowerCase();
+      if (exEmail.endsWith(".test") || exEmail.includes("@cinevenue.test") || exEmail.endsWith("@example.com")) {
+        logger.info(`Reclaiming mobile number ${cleanMobile} from mock account ${exEmail}`);
+        await prisma.user.update({
+          where: { id: (existingMobile as any).id },
+          data: { mobile: null }
+        }).catch(() => null);
+      } else {
+        throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
+      }
+    }
+
+    // 3. Pre-check resilient users cache
+    for (const existing of resilientUsers.values()) {
+      if (existing.email === emailLower) {
         throw new ConflictError("An account with this email address already exists. Please sign in instead.");
       }
+      if (cleanMobile && existing.mobile === cleanMobile) {
+        throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
+      }
+    }
 
-      // 2. Safe pre-check for existing mobile in database
-      if (phone10 && phone10.length >= 10) {
-        const existingMobile = await prisma.user.findFirst({
-          where: {
-            OR: [
-              { mobile: rawMobile },
-              { mobile: phone10 },
-              { mobile: `+91${phone10}` },
-              { mobile: `91${phone10}` },
-              { mobile: `0${phone10}` }
-            ]
-          }
-        }).catch((e: any) => {
-          logger.warn(`findFirst mobile check notice: ${e.message}`);
-          return null;
-        });
+    return { rawMobile, phone10, cleanMobile };
+  }
 
-        if (existingMobile) {
-          const exEmail = String((existingMobile as any).email || "").toLowerCase();
-          if (exEmail.endsWith(".test") || exEmail.includes("@cinevenue.test") || exEmail.endsWith("@example.com")) {
-            logger.info(`Reclaiming mobile number ${cleanMobile} from mock account ${exEmail}`);
-            await prisma.user.update({
-              where: { id: (existingMobile as any).id },
-              data: { mobile: null }
-            }).catch(() => null);
-          } else {
-            throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
-          }
+  public async initiateSignup(data: { email: string; password: string; name: string; mobile?: string | null }) {
+    const emailLower = data.email.toLowerCase().trim();
+    const { cleanMobile } = await this.ensureUniqueRegistrationContact(emailLower, data.mobile);
+
+    const otpResult = await this.sendOtp(emailLower, "SIGNUP", {
+      email: emailLower,
+      mobile: cleanMobile || undefined,
+      name: data.name.trim()
+    });
+
+    if (process.env.NODE_ENV === "production" && !otpResult.liveSent) {
+      throw new AppError(
+        "Verification OTP could not be delivered right now because the outbound email/SMS provider is unavailable. Please try again later.",
+        503,
+        "OTP_DELIVERY_FAILED"
+      );
+    }
+
+    return {
+      success: true,
+      verificationRequired: true,
+      message: otpResult.message,
+      destination: otpResult.destination,
+      channel: otpResult.channel,
+      expiresInSeconds: otpResult.expiresInSeconds,
+      challengeToken: otpResult.challengeToken,
+      liveSent: otpResult.liveSent,
+      ...(process.env.NODE_ENV !== "production" && otpResult.code ? { code: otpResult.code, devCode: otpResult.devCode } : {})
+    };
+  }
+
+  public async register(data: { email: string; password: string; name: string; mobile?: string | null; otpVerificationToken?: string }) {
+    const emailLower = data.email.toLowerCase().trim();
+    const { rawMobile, cleanMobile } = await this.ensureUniqueRegistrationContact(emailLower, data.mobile);
+
+    if (data.otpVerificationToken) {
+      let decoded: any;
+      try {
+        decoded = jwt.verify(data.otpVerificationToken, env.JWT_ACCESS_SECRET);
+      } catch (tokErr: any) {
+        if (tokErr?.name === "TokenExpiredError") {
+          throw new ValidationError("Your verification session expired. Please request a new OTP to complete registration.");
         }
+        throw new ValidationError("Invalid verification token. Please verify your OTP again.");
       }
 
-      // 3. Pre-check resilient users cache
-      for (const existing of resilientUsers.values()) {
-        if (existing.email === emailLower) {
-          throw new ConflictError("An account with this email address already exists. Please sign in instead.");
-        }
-        if (cleanMobile && existing.mobile === cleanMobile) {
-          throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
-        }
+      if (!decoded || decoded.purpose !== "signup_verified" || !decoded.jti) {
+        throw new ValidationError("Invalid signup verification token.");
       }
 
+      const tokenIdent = String(decoded.identifier || "").toLowerCase();
+      const mobileDigits = (cleanMobile || "").replace(/\D/g, "");
+      if (tokenIdent !== emailLower && (!mobileDigits || tokenIdent !== mobileDigits)) {
+        throw new ValidationError("Verification token does not match the provided registration account.");
+      }
+
+      const alreadyUsed =
+        consumedSignupVerificationJtis.has(decoded.jti) ||
+        Boolean(await redis.get(`otp:verified:used:${decoded.jti}`).catch(() => null));
+      if (alreadyUsed) {
+        throw new ValidationError("This verification token has already been used. Please request a new OTP.");
+      }
+      consumedSignupVerificationJtis.add(decoded.jti);
+      await redis.set(`otp:verified:used:${decoded.jti}`, "1", "EX", 900).catch(() => null);
+    }
+
+    try {
       // 4. Hash password
       const passwordHash = await bcrypt.hash(data.password, SALT_ROUNDS);
 
@@ -1802,10 +1886,12 @@ export class AuthService {
         const targetEmail = resetRecord.email || identifier;
         if (targetEmail) {
           const { data: supaUsers } = await supabaseAdmin.auth.admin.listUsers();
-          const supaUser = supaUsers?.users?.find(su => su.email?.toLowerCase() === targetEmail.toLowerCase());
-          if (supaUser) {
-            await supabaseAdmin.auth.admin.updateUserById(supaUser.id, { password: newPass });
-            logger.info(`[Auth] Password synchronized to Supabase Auth user ${supaUser.id}`);
+          if (supaUsers && "aud" in supaUsers) {
+            const supaUser = supaUsers.users.find((su) => su.email?.toLowerCase() === targetEmail.toLowerCase());
+            if (supaUser) {
+              await supabaseAdmin.auth.admin.updateUserById(supaUser.id, { password: newPass });
+              logger.info(`[Auth] Password synchronized to Supabase Auth user ${supaUser.id}`);
+            }
           }
         }
       } catch (supaErr: any) {
@@ -1822,7 +1908,11 @@ export class AuthService {
    * Generates and dispatches a cryptographically secure 4-digit OTP
    * for the premium Glassmorphism verification experience.
    */
-  public async sendOtp(identifier: string, type = "VERIFY_ACCOUNT") {
+  public async sendOtp(
+    identifier: string,
+    type = "VERIFY_ACCOUNT",
+    extra?: { email?: string; mobile?: string; name?: string }
+  ) {
     const rawInput = (identifier || "").trim();
     if (!rawInput) {
       throw new ValidationError("Phone number or email address is required.");
@@ -1831,13 +1921,24 @@ export class AuthService {
     const isMobile = isNumericPhone(rawInput);
     const cleanIdentifier = isMobile ? rawInput.replace(/\D/g, "") : rawInput.toLowerCase();
 
-    // 4-Digit cryptographically sound OTP code
+    if (type === "SIGNUP") {
+      if (extra?.email || !isMobile) {
+        await this.ensureUniqueRegistrationContact(
+          (extra?.email || cleanIdentifier).toLowerCase().trim(),
+          extra?.mobile || (isMobile ? rawInput : null)
+        );
+      }
+    }
+
+    // 4-Digit cryptographically random OTP code
     const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
+    const nonce = randomBytes(8).toString("hex");
     const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${otpCode}`).digest("hex");
+    const challengeHash = createHash("sha256").update(`${cleanIdentifier}:${nonce}:${otpCode}`).digest("hex");
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 minutes
 
     const otpRecId = `otp_${randomBytes(8).toString("hex")}`;
-    resilientOtpRecords.set(cleanIdentifier, {
+    const record: ResilientOtpRecord = {
       id: otpRecId,
       tokenHash,
       identifier: cleanIdentifier,
@@ -1845,27 +1946,86 @@ export class AuthService {
       type,
       expiresAt,
       attempts: 0
-    });
+    };
+    resilientOtpRecords.set(cleanIdentifier, record);
+    await redis.set(`otp:${cleanIdentifier}`, JSON.stringify(record), "EX", 600).catch(() => null);
+
+    const challengeToken = jwt.sign(
+      {
+        purpose: "otp_challenge",
+        jti: otpRecId,
+        identifier: cleanIdentifier,
+        type,
+        nonce,
+        challengeHash
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "10m" }
+    );
 
     const destinationMasked = isMobile ? maskMobile(cleanIdentifier) : maskEmail(cleanIdentifier);
-    logger.info(`[Auth:OTP] Dispatched 4-digit OTP [${otpCode}] for ${type} to ${destinationMasked}`);
+    logger.info(`[Auth:OTP] Generated 4-digit OTP for ${type} -> ${destinationMasked}`);
 
-    // If email provided, dispatch outbound email asynchronously
-    if (!isMobile && cleanIdentifier.includes("@")) {
-      const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
-      const targetEmail =
-        type === "SUPER_ADMIN_LOGIN" && configuredAdminInbox && cleanIdentifier.endsWith("@cinevenue.com")
-          ? configuredAdminInbox
-          : cleanIdentifier;
+    let emailLiveSent = false;
+    let smsLiveSent = false;
 
-      sendPasswordResetOtpEmail({
-        to: targetEmail,
-        otpCode,
-        userName: type === "SUPER_ADMIN_LOGIN" ? "CineVenue Super Admin" : "Valued Cinevenue Member"
-      }).catch(e => {
-        logger.warn(`[Auth:OTP] Email dispatch notice: ${e.message}`);
-      });
+    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim().toLowerCase();
+    const rawEmailTarget = extra?.email?.includes("@")
+      ? extra.email.trim().toLowerCase()
+      : !isMobile && cleanIdentifier.includes("@")
+      ? cleanIdentifier
+      : "";
+    const emailTarget =
+      type === "SUPER_ADMIN_LOGIN" && configuredAdminInbox && rawEmailTarget.endsWith("@cinevenue.com")
+        ? configuredAdminInbox
+        : rawEmailTarget;
+
+    if (emailTarget) {
+      try {
+        const mailRes = await Promise.race([
+          sendPasswordResetOtpEmail({
+            to: emailTarget,
+            otpCode,
+            userName: extra?.name || (type === "SUPER_ADMIN_LOGIN" ? "CineVenue Super Admin" : "Valued CineVenue Member"),
+            purpose: (type as any) || "VERIFY_ACCOUNT"
+          }),
+          new Promise<{ success: boolean; liveSent: boolean }>((resolve) =>
+            setTimeout(() => resolve({ success: false, liveSent: false }), 6500)
+          )
+        ]);
+        emailLiveSent = Boolean(mailRes?.liveSent);
+      } catch (e: any) {
+        logger.warn(`[Auth:OTP] Email dispatch notice: ${e?.message || e}`);
+      }
     }
+
+    const smsTarget = extra?.mobile || (isMobile ? cleanIdentifier : "");
+    const smsDigits = smsTarget.replace(/\D/g, "");
+    const smsPhone10 = smsDigits.length >= 10 ? smsDigits.slice(-10) : "";
+    const fast2SmsKey = process.env.FAST2SMS_API_KEY || (process.env as any).FAST2SMS_KEY;
+    if (fast2SmsKey && smsPhone10.length === 10) {
+      try {
+        const fRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+          method: "POST",
+          headers: {
+            authorization: fast2SmsKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            route: "q",
+            message: `CineVenue: Your verification OTP is ${otpCode}. Valid for 10 minutes. Do not share with anyone.`,
+            numbers: smsPhone10
+          })
+        });
+        if (fRes.ok) {
+          smsLiveSent = true;
+        }
+      } catch (smsErr: any) {
+        logger.warn(`[Auth:OTP] Fast2SMS dispatch notice: ${smsErr.message}`);
+      }
+    }
+
+    const liveSent = emailLiveSent || smsLiveSent;
 
     return {
       success: true,
@@ -1875,8 +2035,9 @@ export class AuthService {
       destination: destinationMasked,
       channel: isMobile ? "SMS" : "EMAIL",
       expiresInSeconds: 600,
-      code: otpCode, // Exposed in dev/test for auto-fill and testing
-      devCode: otpCode
+      liveSent,
+      challengeToken,
+      ...(process.env.NODE_ENV !== "production" ? { code: otpCode, devCode: otpCode } : {})
     };
   }
 
@@ -1884,7 +2045,7 @@ export class AuthService {
    * Verifies the 4-digit OTP code with brute-force and expiry guards.
    * Consumes code on success to guarantee single-use.
    */
-  public async verifyOtp(identifier: string, otp: string) {
+  public async verifyOtp(identifier: string, otp: string, challengeToken?: string) {
     const rawInput = (identifier || "").trim();
     const trimmedOtp = (otp || "").trim();
 
@@ -1899,33 +2060,93 @@ export class AuthService {
     const isMobile = isNumericPhone(rawInput);
     const cleanIdentifier = isMobile ? rawInput.replace(/\D/g, "") : rawInput.toLowerCase();
 
-    const record = resilientOtpRecords.get(cleanIdentifier);
+    let record: ResilientOtpRecord | undefined = resilientOtpRecords.get(cleanIdentifier);
     if (!record) {
+      try {
+        const cached = await redis.get(`otp:${cleanIdentifier}`);
+        if (cached) record = JSON.parse(cached) as ResilientOtpRecord;
+      } catch {
+        // Ignore redis read error when falling back to stateless challengeToken
+      }
+    }
+
+    let verifiedType = record?.type || "VERIFY_ACCOUNT";
+
+    if (record) {
+      if (record.attempts >= 5) {
+        resilientOtpRecords.delete(cleanIdentifier);
+        await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+        throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
+      }
+
+      const expiresDate = new Date(record.expiresAt);
+      if (new Date() > expiresDate) {
+        resilientOtpRecords.delete(cleanIdentifier);
+        await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+        throw new ValidationError("Verification code has expired. Please request a new code.");
+      }
+
+      const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${trimmedOtp}`).digest("hex");
+      if (tokenHash !== record.tokenHash) {
+        record.attempts += 1;
+        resilientOtpRecords.set(cleanIdentifier, record);
+        await redis.set(`otp:${cleanIdentifier}`, JSON.stringify(record), "EX", 600).catch(() => null);
+        const remaining = 5 - record.attempts;
+        throw new ValidationError(`Invalid verification code. ${remaining} attempt(s) remaining.`);
+      }
+
+      // Consume code (Single-Use Guarantee)
+      resilientOtpRecords.delete(cleanIdentifier);
+      await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+      consumedOtpChallengeJtis.add(record.id);
+      await redis.set(`otp:consumed:${record.id}`, "1", "EX", 600).catch(() => null);
+    } else if (challengeToken) {
+      let decoded: any;
+      try {
+        decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+      } catch (err: any) {
+        if (err?.name === "TokenExpiredError") {
+          throw new ValidationError("Verification code has expired. Please request a new code.");
+        }
+        throw new ValidationError("No active verification session found. Please request a new code.");
+      }
+
+      if (!decoded || decoded.purpose !== "otp_challenge" || decoded.identifier !== cleanIdentifier || !decoded.jti) {
+        throw new ValidationError("Invalid verification session. Please request a new code.");
+      }
+
+      const isConsumed =
+        consumedOtpChallengeJtis.has(decoded.jti) ||
+        Boolean(await redis.get(`otp:consumed:${decoded.jti}`).catch(() => null));
+      if (isConsumed) {
+        throw new ValidationError("This verification code has already been used. Please request a new code.");
+      }
+
+      const attemptKey = `otp_challenge:${decoded.jti}`;
+      const expectedHash = createHash("sha256")
+        .update(`${cleanIdentifier}:${decoded.nonce}:${trimmedOtp}`)
+        .digest("hex");
+
+      if (expectedHash !== decoded.challengeHash) {
+        const attempts = recordFailedAttempt(attemptKey);
+        if (attempts >= 5) {
+          consumedOtpChallengeJtis.add(decoded.jti);
+          await redis.set(`otp:consumed:${decoded.jti}`, "1", "EX", 600).catch(() => null);
+          clearFailedAttempts(attemptKey);
+          throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
+        }
+        throw new ValidationError(`Invalid verification code. ${5 - attempts} attempt(s) remaining.`);
+      }
+
+      clearFailedAttempts(attemptKey);
+      consumedOtpChallengeJtis.add(decoded.jti);
+      await redis.set(`otp:consumed:${decoded.jti}`, "1", "EX", 600).catch(() => null);
+      verifiedType = decoded.type || "VERIFY_ACCOUNT";
+    } else {
       throw new ValidationError("No active verification code found for this identifier. Please request a new code.");
     }
 
-    if (record.attempts >= 5) {
-      resilientOtpRecords.delete(cleanIdentifier);
-      throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
-    }
-
-    const expiresDate = new Date(record.expiresAt);
-    if (new Date() > expiresDate) {
-      resilientOtpRecords.delete(cleanIdentifier);
-      throw new ValidationError("Verification code has expired. Please request a new code.");
-    }
-
-    const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${trimmedOtp}`).digest("hex");
-    if (tokenHash !== record.tokenHash) {
-      record.attempts += 1;
-      const remaining = 5 - record.attempts;
-      throw new ValidationError(`Invalid verification code. ${remaining} attempt(s) remaining.`);
-    }
-
-    // Success! Consume code (Single-Use Guarantee)
-    resilientOtpRecords.delete(cleanIdentifier);
-
-    // If user exists, mark as verified
+    // If user already exists, mark as verified
     try {
       if (isMobile) {
         await prisma.user.updateMany({
@@ -1942,6 +2163,17 @@ export class AuthService {
       logger.warn(`[Auth:OTP] User verification status update notice: ${e.message}`);
     }
 
+    const otpVerificationToken = jwt.sign(
+      {
+        purpose: "signup_verified",
+        jti: `sv_${randomBytes(8).toString("hex")}`,
+        identifier: cleanIdentifier,
+        type: verifiedType
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "15m" }
+    );
+
     const destinationMasked = isMobile ? maskMobile(cleanIdentifier) : maskEmail(cleanIdentifier);
 
     return {
@@ -1949,7 +2181,9 @@ export class AuthService {
       verified: true,
       message: "Your account has been securely verified.",
       destination: destinationMasked,
-      verifiedAt: new Date().toISOString()
+      verifiedAt: new Date().toISOString(),
+      otpVerificationToken,
+      verificationToken: otpVerificationToken
     };
   }
 

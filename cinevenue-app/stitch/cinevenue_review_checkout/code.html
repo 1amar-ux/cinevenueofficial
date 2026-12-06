@@ -1,0 +1,213 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+<meta http-equiv="Pragma" content="no-cache"/>
+<meta http-equiv="Expires" content="0"/><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"><meta content="mobile_stack" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#13131b;color:#e4e1ed;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-tint": "#fabc4d", "surface-bright": "#393841", "secondary-fixed-dim": "#ffba4d", "surface-dim": "#13131b", "primary-fixed": "#ffdead", "on-primary-fixed-variant": "#604100", "background": "#13131b", "inverse-surface": "#e4e1ed", "on-surface-variant": "#d4c4b0", "primary-fixed-dim": "#fabc4d", "surface-container-low": "#1b1b23", "on-primary-fixed": "#281900", "error-container": "#93000a", "on-surface": "#e4e1ed", "tertiary-fixed": "#f9e0a5", "secondary": "#ffba4d", "primary-container": "#e5a93c", "on-tertiary": "#3d2f04", "inverse-primary": "#7e5700", "on-tertiary-fixed-variant": "#554518", "error": "#ffb4ab", "secondary-fixed": "#ffddb2", "on-secondary-fixed-variant": "#624000", "on-tertiary-container": "#544417", "on-primary": "#432c00", "on-primary-container": "#5e4000", "on-tertiary-fixed": "#241a00", "surface-variant": "#34343d", "surface-container-lowest": "#0d0d15", "on-secondary-fixed": "#291800", "tertiary-container": "#c8b27b", "surface-container": "#1f1f27", "surface": "#13131b", "inverse-on-surface": "#303038", "tertiary-fixed-dim": "#dcc48c", "outline": "#9d8f7c", "outline-variant": "#504535", "on-background": "#e4e1ed", "tertiary": "#e5cd94", "surface-container-highest": "#34343d", "secondary-container": "#c18519", "primary": "#ffc665", "on-secondary": "#442b00", "on-error": "#690005", "on-error-container": "#ffdad6", "surface-container-high": "#292932", "on-secondary-container": "#3c2500" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin-lg": "2rem", "space-sm": "0.5rem", "gutter-sm": "0.75rem", "space-md": "1rem", "space-xl": "2.5rem", "space-lg": "1.5rem", "space-xs": "0.25rem", "margin": "1.25rem", "gutter": "1rem" }, "fontFamily": { "display-lg": ["Outfit"], "label-lg": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"], "body-sm": ["Plus Jakarta Sans"], "headline-lg-mobile": ["Outfit"], "label-sm": ["Plus Jakarta Sans"], "headline-md": ["Outfit"], "body-md": ["Plus Jakarta Sans"], "label-md": ["Plus Jakarta Sans"], "headline-sm": ["Outfit"], "headline-lg": ["Outfit"] }, "fontSize": { "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "label-sm": ["10px", { "lineHeight": "14px", "letterSpacing": "0.06em", "fontWeight": "700" }], "headline-md": ["22px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.015em", "fontWeight": "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.6)]" style="padding-top: max(env(safe-area-inset-top, 0px), 24px);"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-sm"><button aria-label="Go back" class="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:text-primary transition-colors" onclick="window.location.href='../cinevenue_curved_seat_selection_screen/code.html'"><span class="material-symbols-outlined text-[24px]">arrow_back</span></button><h1 class="font-headline-sm text-headline-sm text-on-surface truncate">Seat Selection</h1></div><div class="flex items-center gap-space-sm"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex flex-col relative w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full pb-28 px-margin gap-space-lg">
+<!-- Top Utility Bar: Seat Lock Timer Pill -->
+<div class="flex items-center justify-between pt-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+<span class="font-label-md text-label-md text-on-surface-variant">Seats held for you</span>
+</div>
+<div class="flex items-center gap-space-xs px-space-md py-1.5 rounded-full bg-primary-container/15 text-primary shadow-[0_0_16px_rgba(229,169,60,0.2)]" id="seat-timer-pill">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">timer</span>
+<span class="font-label-md text-label-md tabular-nums" id="timer-text">05:26 remaining</span>
+</div>
+</div>
+<!-- Booking Summary Card -->
+<section class="bg-surface-container rounded-xl p-space-md shadow-xl relative overflow-hidden">
+<div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-primary/10 to-transparent rounded-bl-full pointer-events-none"></div>
+<div class="flex gap-space-md items-start">
+<div class="w-20 h-28 rounded-lg overflow-hidden shrink-0 bg-surface-container-highest shadow-md">
+<img class="w-full h-full object-cover" data-alt="Cinematic movie poster for Interstellar 10th Anniversary featuring a lone astronaut standing on an icy alien planet beneath a massive glowing golden-amber black hole Gargantua in deep obsidian space, dramatic rim lighting, IMAX 70MM luxury theatrical key art" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCaV4ZpbzU16BKq9KhB6dr7KKzZQ_wVITJBPLiFlhPPhGON40lRtJjF8NwVSYG4X30DrIU9ew_xwIxS0b75L_x7h9pz02oITvJvVrrKQkCJU3pmmFUjyODTlVROm1dbmz-gYkJYpINdTKCSHD6MsD-avaQwEGtd5dUUXfu665yjvbeoYgGYfvOQg5LKje8LSsUm1eU6fRQ_srvpb5Qo00ak_ZRSYIBffDH7LrYaog">
+</div>
+<div class="flex flex-col min-w-0 flex-1 gap-space-xs">
+<div class="inline-flex items-center self-start px-2 py-0.5 rounded bg-primary-container/20 text-primary">
+<span class="font-label-sm text-label-sm uppercase">IMAX Laser 70MM</span>
+</div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface line-clamp-2">Interstellar: 10th Anniversary</h2>
+<div class="flex items-start gap-1.5 text-on-surface-variant mt-0.5">
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">location_on</span>
+<p class="font-body-sm text-body-sm line-clamp-2">Cinemax Screen 1, Ring Road, Guntur (Audi 01)</p>
+</div>
+</div>
+</div>
+<!-- Date & Time + Seats Strip -->
+<div class="mt-space-md pt-space-md bg-surface-container-low rounded-lg p-space-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs text-on-surface">
+<span class="material-symbols-outlined text-[18px] text-primary">calendar_today</span>
+<span class="font-label-lg text-label-lg">Today, Sun Nov 24 • 06:45 PM</span>
+</div>
+<span class="font-label-md text-label-md text-primary bg-primary/10 px-2 py-0.5 rounded-full">2 Tickets</span>
+</div>
+<div class="flex flex-wrap gap-space-xs">
+<div class="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-lg bg-surface-container-high text-on-surface">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">chair</span>
+<span class="font-label-md text-label-md">A4 (VIP Recliner)</span>
+</div>
+<div class="inline-flex items-center gap-1.5 px-space-sm py-1 rounded-lg bg-surface-container-high text-on-surface">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">chair</span>
+<span class="font-label-md text-label-md">A5 (VIP Recliner)</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Contact Information Card -->
+<section class="bg-surface-container rounded-xl p-space-md shadow-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[20px] text-primary">contact_mail</span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Contact Information</h3>
+</div>
+<button class="font-label-md text-label-md text-primary hover:text-primary-fixed transition-colors" onclick="toggleEditContact()" type="button">
+        Edit Contact Details
+      </button>
+</div>
+<div class="grid grid-cols-1 gap-space-xs bg-surface-container-low rounded-lg p-space-sm" id="contact-display">
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Email</span>
+<span class="font-body-md text-body-md text-on-surface font-medium" id="display-email">harsha@cinevenue.in</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Mobile</span>
+<span class="font-body-md text-body-md text-on-surface font-medium" id="display-phone">+91 98765 43210</span>
+</div>
+</div>
+<div class="hidden flex-col gap-space-sm bg-surface-container-low rounded-lg p-space-sm" id="contact-edit">
+<input class="w-full bg-surface-container-high text-on-surface font-body-md text-body-md rounded-lg px-3 py-2 focus:outline-none" id="input-email" placeholder="Email address" type="email" value="harsha@cinevenue.in">
+<input class="w-full bg-surface-container-high text-on-surface font-body-md text-body-md rounded-lg px-3 py-2 focus:outline-none" id="input-phone" placeholder="Mobile number" type="tel" value="+91 98765 43210">
+<button class="self-end px-space-md py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md" onclick="saveContact()" type="button">Save</button>
+</div>
+</section>
+<!-- Itemized Fare Breakdown Card -->
+<section class="bg-surface-container rounded-xl p-space-md shadow-xl flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-xs mb-1">
+<span class="material-symbols-outlined text-[20px] text-primary">receipt_long</span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Itemized Fare Breakdown</h3>
+</div>
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-body-md text-body-md text-on-surface-variant">Base Ticket Fare (2 × ₹480.00)</span>
+<span class="font-body-md text-body-md text-on-surface tabular-nums">₹960.00</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-md text-body-md text-on-surface-variant">Integrated Convenience Fee</span>
+<span class="font-body-md text-body-md text-on-surface tabular-nums">₹68.00</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-md text-body-md text-on-surface-variant">Integrated GST (18% on convenience fee)</span>
+<span class="font-body-md text-body-md text-on-surface tabular-nums">₹12.24</span>
+</div>
+<!-- CineCoins Loyalty Discount -->
+<div class="flex items-center justify-between bg-tertiary/10 rounded-lg px-space-sm py-1.5">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-tertiary shrink-0" style="font-variation-settings: 'FILL' 1;">monetization_on</span>
+<span class="font-body-sm text-body-sm text-tertiary truncate">CineCoins Loyalty Discount (100 Coins redeemed)</span>
+</div>
+<span class="font-label-lg text-label-lg text-tertiary tabular-nums shrink-0">-₹100.00</span>
+</div>
+<!-- Musician & Cinema Workers Fund with Toggle -->
+<div class="flex items-center justify-between py-1">
+<label class="flex items-center gap-space-sm cursor-pointer min-w-0" for="workers-fund-toggle">
+<input checked="" class="sr-only peer" id="workers-fund-toggle" onchange="updateTotal()" type="checkbox">
+<div class="w-5 h-5 rounded bg-surface-container-high peer-checked:bg-primary flex items-center justify-center transition-colors shrink-0">
+<span class="material-symbols-outlined text-[14px] text-on-primary">check</span>
+</div>
+<span class="font-body-md text-body-md text-on-surface-variant truncate">Musician &amp; Cinema Workers Fund</span>
+</label>
+<span class="font-body-md text-body-md text-on-surface tabular-nums shrink-0" id="fund-amount">+₹2.00</span>
+</div>
+</div>
+<!-- Net Payable Amount -->
+<div class="mt-space-xs pt-space-md bg-surface-container-low rounded-lg p-space-md flex items-center justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface">Net Payable Amount</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Inclusive of all taxes</span>
+</div>
+<span class="font-headline-md text-headline-md text-primary tabular-nums" id="net-payable">₹940.24</span>
+</div>
+</section>
+<!-- Cancellation Policy Note -->
+<div class="flex items-start gap-space-sm bg-surface-container-low rounded-xl p-space-md">
+<span class="material-symbols-outlined text-[20px] text-primary shrink-0 mt-0.5">verified_user</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+      100% refund into CineCoins or original payment mode up to 2 hours before showtime.
+    </p>
+</div>
+</div>
+<!-- Sticky Bottom Full-Width Gold CTA -->
+<div class="fixed bottom-0 left-0 right-0 z-40 px-margin py-space-md bg-surface/90 backdrop-blur-xl pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.6)]">
+<button class="w-full h-14 rounded-xl bg-primary-container text-on-primary-fixed font-label-lg text-label-lg tracking-wide flex items-center justify-center gap-space-sm shadow-[0_4px_20px_rgba(229,169,60,0.35)] active:scale-[0.98] transition-transform" onclick="proceedToPayment()" type="button">
+<span>PROCEED TO PAYMENT</span>
+<span class="material-symbols-outlined text-[20px]">arrow_forward</span>
+</button>
+</div>
+<script>
+  (function () {
+    let secondsLeft = 600;
+    const timerEl = document.getElementById('timer-text');
+    setInterval(() => {
+      if (secondsLeft > 0) {
+        secondsLeft--;
+        const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+        const secs = String(secondsLeft % 60).padStart(2, '0');
+        if (timerEl) timerEl.textContent = `${mins}:${secs} remaining`;
+      }
+    }, 1000);
+  })();
+
+  function toggleEditContact() {
+    const display = document.getElementById('contact-display');
+    const edit = document.getElementById('contact-edit');
+    display.classList.toggle('hidden');
+    edit.classList.toggle('hidden');
+    edit.classList.toggle('flex');
+  }
+
+  function saveContact() {
+    const email = document.getElementById('input-email').value.trim();
+    const phone = document.getElementById('input-phone').value.trim();
+    if (email) document.getElementById('display-email').textContent = email;
+    if (phone) document.getElementById('display-phone').textContent = phone;
+    toggleEditContact();
+  }
+
+  function updateTotal() {
+    const toggle = document.getElementById('workers-fund-toggle');
+    const netEl = document.getElementById('net-payable');
+    const fundEl = document.getElementById('fund-amount');
+    if (toggle.checked) {
+      netEl.textContent = '\u20B9940.24';
+      fundEl.classList.remove('opacity-40', 'line-through');
+    } else {
+      netEl.textContent = '\u20B9938.24';
+      fundEl.classList.add('opacity-40', 'line-through');
+    }
+  }
+
+  function proceedToPayment() {
+    const btn = event.currentTarget;
+    if (btn) {
+      btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[20px]">progress_activity</span><span>SECURING GATEWAY...</span>';
+      btn.style.opacity = '0.9';
+    }
+    setTimeout(() => {
+      window.location.href = '../cinevenue_payment_gateway/code.html';
+    }, 350);
+  }, 450);
+  }
+</script></main>
+
+</body></html>

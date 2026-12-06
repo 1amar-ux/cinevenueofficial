@@ -1642,7 +1642,7 @@ export default function BookingModal({
                         <div className="flex items-center justify-center sm:justify-start gap-2 pt-1 flex-wrap">
                           <a
                             href={`upi://pay?pa=9491336996@ptsbi&pn=CineVenue&am=${(Number(finalPayableAmount) || 0).toFixed(2)}&cu=INR&tr=${encodeURIComponent(`CV-${Date.now().toString().slice(-8)}`)}&tn=${encodeURIComponent(`CineVenue-${movieTitle.replace(/\s+/g, "").slice(0, 15)}-${selectedSeats.join("")}`)}`}
-                            className="py-1.5 px-3 rounded-lg bg-[#1B2A3D] hover:bg-[#131E2D] text-white text-[11px] font-bold no-underline inline-flex items-center gap-1.5 shadow-xs"
+                            className="btn-navy py-1.5 px-3 rounded-lg bg-[#19283D] hover:bg-[#293D57] text-white text-[11px] font-bold no-underline inline-flex items-center gap-1.5 shadow-xs"
                           >
                             <Smartphone className="w-3.5 h-3.5" />
                             <span>Open UPI App</span>
@@ -1890,7 +1890,7 @@ export default function BookingModal({
                         />
                         <button
                           onClick={handleApplyCoupon}
-                          className="px-3.5 py-1.5 bg-[#1B2A3D] text-white text-xs font-bold rounded-lg cursor-pointer hover:bg-[#131E2D] transition-colors"
+                          className="btn-navy px-3.5 py-1.5 bg-[#19283D] hover:bg-[#293D57] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
                         >
                           Apply
                         </button>
@@ -1940,7 +1940,7 @@ export default function BookingModal({
                 }}
                 className={`px-6 sm:px-8 py-3 rounded-xl font-bold text-sm tracking-wide shadow-md transition-all flex items-center gap-2 ${
                   !isProcessingPayment && !isPricingCalculating && !pricingError
-                    ? "bg-[#1B2A3D] hover:bg-[#131E2D] text-white cursor-pointer"
+                    ? "btn-navy bg-[#19283D] hover:bg-[#293D57] text-white cursor-pointer"
                     : "bg-gray-300 text-gray-500 cursor-not-allowed"
                 }`}
               >
@@ -2126,7 +2126,7 @@ export default function BookingModal({
                 {/* Direct UPI Mobile Deep Link */}
                 <a
                   href={`upi://pay?pa=9491336996@ptsbi&pn=CineVenue&am=${(Number(finalPayableAmount) || 0).toFixed(2)}&cu=INR&tr=${encodeURIComponent(`CV-${Date.now().toString().slice(-8)}`)}&tn=${encodeURIComponent(`CineVenue-${movieTitle.replace(/\s+/g, "").slice(0, 15)}-${selectedSeats.join("")}`)}`}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#1B2A3D] hover:bg-[#131E2D] text-white text-xs font-bold text-center no-underline flex items-center justify-center gap-2 shadow-xs transition-colors"
+                  className="btn-navy w-full py-2.5 px-4 rounded-xl bg-[#19283D] hover:bg-[#293D57] text-white text-xs font-bold text-center no-underline flex items-center justify-center gap-2 shadow-xs transition-colors"
                 >
                   <Smartphone className="w-4 h-4" />
                   <span>Open in UPI Mobile App</span>
@@ -2331,7 +2331,7 @@ export default function BookingModal({
               <button
                 disabled={isProcessingPayment}
                 onClick={() => handleCompleteBooking(false)}
-                className="w-full py-3.5 px-6 rounded-xl bg-[#1B2A3D] hover:bg-[#131E2D] text-white font-bold text-sm tracking-wide shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="btn-navy w-full py-3.5 px-6 rounded-xl bg-[#19283D] hover:bg-[#293D57] text-white font-bold text-sm tracking-wide shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 {isProcessingPayment ? (
                   <span>Verifying Payment with Gateway...</span>
@@ -2485,8 +2485,8 @@ export default function BookingModal({
                           onClick={() => setActiveConfirmedSeatIdx(idx)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                             activeConfirmedSeatIdx === idx
-                              ? "bg-[#1B2A3D] text-white shadow-md"
-                              : "bg-[#FAF7F2] hover:bg-[#FAF3E6] text-[#24344B] border border-[#E5DED1]"
+                              ? "btn-navy bg-[#19283D] hover:bg-[#293D57] text-white font-bold shadow-md"
+                              : "bg-[#FAF7F2] hover:bg-[#FAF3E6] text-[#19283D] border border-[#E5DED1]"
                           }`}
                         >
                           Seat {t.seat}
@@ -2582,9 +2582,9 @@ export default function BookingModal({
                   <button
                     type="button"
                     onClick={() => setShowFullTicketModal(true)}
-                    className="py-2.5 px-3 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                    className="btn-navy py-2.5 px-3 rounded-xl bg-[#19283D] hover:bg-[#293D57] text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                   >
-                    <Ticket className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <Ticket className="w-3.5 h-3.5 text-white" />
                     <span>View Ticket</span>
                   </button>
 
@@ -2609,7 +2609,7 @@ export default function BookingModal({
                         individualTickets
                       });
                     }}
-                    className="py-2.5 px-3 rounded-xl bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                    className="btn-success py-2.5 px-3 rounded-xl bg-[#27865C] hover:bg-[#20704C] text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                   >
                     <Printer className="w-3.5 h-3.5 text-white" />
                     <span>Download PDF</span>
@@ -2623,9 +2623,9 @@ export default function BookingModal({
                     onClick={() => {
                       downloadQrCodeImage(activeQrUrl, `CineVenue-QR-${generatedBookingId || "TKT"}-${activeSeatTicket.seat}.png`);
                     }}
-                    className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="btn-secondary py-2.5 px-3 rounded-xl bg-white hover:bg-[#F3F6FA] border border-[#DCE3ED] text-[#19283D] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-gray-600" />
+                    <Download className="w-3.5 h-3.5 text-[#19283D]" />
                     <span>Download QR</span>
                   </button>
 
@@ -2635,9 +2635,9 @@ export default function BookingModal({
                       onClose();
                       window.location.href = "/account";
                     }}
-                    className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="btn-secondary py-2.5 px-3 rounded-xl bg-white hover:bg-[#F3F6FA] border border-[#DCE3ED] text-[#19283D] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Users className="w-3.5 h-3.5 text-[#A87932]" />
+                    <Users className="w-3.5 h-3.5 text-[#8B6124]" />
                     <span>My Bookings</span>
                   </button>
                 </div>
@@ -2688,7 +2688,7 @@ export default function BookingModal({
                 <button
                   type="button"
                   onClick={handleExitBookingConfirmed}
-                  className="w-full py-2.5 mt-1 rounded-xl text-gray-500 hover:text-gray-900 text-xs font-bold cursor-pointer transition-colors bg-gray-50 hover:bg-gray-100"
+                  className="btn-secondary w-full py-2.5 mt-1 rounded-xl text-[#19283D] border border-[#DCE3ED] text-xs font-bold cursor-pointer transition-colors bg-white hover:bg-[#F3F6FA]"
                 >
                   Back to Home
                 </button>
@@ -2732,7 +2732,7 @@ export default function BookingModal({
                     <button
                       type="button"
                       onClick={() => setShowFullTicketModal(false)}
-                      className="w-full py-2.5 rounded-xl bg-[#1B2A3D] hover:bg-[#131E2D] text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                      className="btn-navy w-full py-2.5 rounded-xl bg-[#19283D] hover:bg-[#293D57] text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
                     >
                       Close Ticket View
                     </button>

@@ -623,7 +623,7 @@ export default function Home({
           <button
             type="button"
             onClick={() => navigate("/services")}
-            className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#D4AF37] px-5 text-xs font-bold uppercase tracking-[0.16em] text-slate-950 dark:text-[#D4AF37] transition hover:bg-[#D4AF37] hover:text-black dark:hover:bg-[#D4AF37] dark:hover:text-black shadow-xs dark:shadow-none"
+            className="mx-auto mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#DCE3ED] bg-white hover:bg-[#F3F6FA] px-5 text-xs font-bold uppercase tracking-[0.16em] text-[#19283D] dark:bg-transparent dark:border-2 dark:border-[#D4AF37] dark:text-[#D4AF37] transition dark:hover:bg-[#D4AF37] dark:hover:text-black shadow-xs dark:shadow-none"
           >
             View All Services
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -975,7 +975,7 @@ export default function Home({
                         key={i} 
                         className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer border ${
                           i === 0 
-                            ? "bg-gray-950 text-white border-gray-950 dark:bg-[#D4AF37] dark:text-black dark:border-[#D4AF37]" 
+                            ? "bg-[#D9B43B] hover:bg-[#C9A52E] text-[#19283D] border-transparent dark:bg-[#D4AF37] dark:text-black dark:border-[#D4AF37]" 
                             : "bg-white text-gray-800 hover:bg-gray-100 border-gray-200 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10 dark:border-white/5"
                         }`}
                       >
@@ -2426,7 +2426,7 @@ export default function Home({
 
               <button
                 type="submit"
-                className="w-full py-4 bg-gray-950 hover:bg-black text-white dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black font-bold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg flex items-center justify-center gap-2"
+                className="w-full py-4 bg-[#D9B43B] hover:bg-[#C9A52E] active:bg-[#B99525] text-[#19283D] border border-transparent dark:bg-[#D4AF37] dark:hover:bg-[#E5C158] dark:text-black font-bold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg flex items-center justify-center gap-2"
               >
                 <Mail className="w-4 h-4" />
                 <span>DELIVER MESSAGE</span>

@@ -1,0 +1,183 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+<meta http-equiv="Pragma" content="no-cache"/>
+<meta http-equiv="Expires" content="0"/><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"><meta content="mobile_tab" name="shell-type"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#13131b;color:#e4e1ed;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-tint": "#fabc4d", "surface-bright": "#393841", "secondary-fixed-dim": "#ffba4d", "surface-dim": "#13131b", "primary-fixed": "#ffdead", "on-primary-fixed-variant": "#604100", "background": "#13131b", "inverse-surface": "#e4e1ed", "on-surface-variant": "#d4c4b0", "primary-fixed-dim": "#fabc4d", "surface-container-low": "#1b1b23", "on-primary-fixed": "#281900", "error-container": "#93000a", "on-surface": "#e4e1ed", "tertiary-fixed": "#f9e0a5", "secondary": "#ffba4d", "primary-container": "#e5a93c", "on-tertiary": "#3d2f04", "inverse-primary": "#7e5700", "on-tertiary-fixed-variant": "#554518", "error": "#ffb4ab", "secondary-fixed": "#ffddb2", "on-secondary-fixed-variant": "#624000", "on-tertiary-container": "#544417", "on-primary": "#432c00", "on-primary-container": "#5e4000", "on-tertiary-fixed": "#241a00", "surface-variant": "#34343d", "surface-container-lowest": "#0d0d15", "on-secondary-fixed": "#291800", "tertiary-container": "#c8b27b", "surface-container": "#1f1f27", "surface": "#13131b", "inverse-on-surface": "#303038", "tertiary-fixed-dim": "#dcc48c", "outline": "#9d8f7c", "outline-variant": "#504535", "on-background": "#e4e1ed", "tertiary": "#e5cd94", "surface-container-highest": "#34343d", "secondary-container": "#c18519", "primary": "#ffc665", "on-secondary": "#442b00", "on-error": "#690005", "on-error-container": "#ffdad6", "surface-container-high": "#292932", "on-secondary-container": "#3c2500" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin-lg": "2rem", "space-sm": "0.5rem", "gutter-sm": "0.75rem", "space-md": "1rem", "space-xl": "2.5rem", "space-lg": "1.5rem", "space-xs": "0.25rem", "margin": "1.25rem", "gutter": "1rem" }, "fontFamily": { "display-lg": ["Outfit"], "label-lg": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"], "body-sm": ["Plus Jakarta Sans"], "headline-lg-mobile": ["Outfit"], "label-sm": ["Plus Jakarta Sans"], "headline-md": ["Outfit"], "body-md": ["Plus Jakarta Sans"], "label-md": ["Plus Jakarta Sans"], "headline-sm": ["Outfit"], "headline-lg": ["Outfit"] }, "fontSize": { "display-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "label-lg": ["14px", { "lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "600" }], "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "label-sm": ["10px", { "lineHeight": "14px", "letterSpacing": "0.06em", "fontWeight": "700" }], "headline-md": ["22px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.015em", "fontWeight": "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head><body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.6)]" style="padding-top: max(env(safe-area-inset-top, 0px), 24px);"><div class="h-16 px-margin flex items-center justify-between gap-space-sm"><div class="flex items-center gap-space-sm min-w-0 flex-1"><div class="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-primary shadow-[0_0_16px_rgba(229,169,60,0.25)] shrink-0"><span class="material-symbols-outlined text-[22px]">theater_comedy</span></div><div class="flex flex-col min-w-0"><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface truncate">CineVenue</span><span class="font-label-sm text-label-sm uppercase px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">VIP</span></div><button class="flex items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors text-left"><span class="font-label-sm text-label-sm text-outline truncate">Guntur, AP</span><span class="material-symbols-outlined text-[14px] text-outline">keyboard_arrow_down</span></button></div></div><div class="flex items-center gap-space-sm shrink-0"><div class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high/80 text-primary shadow-[0_0_16px_rgba(229,169,60,0.25)]"><span class="material-symbols-outlined text-[16px] text-primary">stars</span><span class="font-label-md text-label-md font-semibold text-tertiary-fixed tracking-wide">4,850</span></div><button aria-label="Settings" class="w-11 h-11 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"><span class="material-symbols-outlined text-[20px]">settings</span></button><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex flex-col relative w-full pt-16 pb-24 bg-surface min-h-screen"><div class="flex flex-col w-full gap-space-lg pb-space-xl">
+<section class="w-full pt-space-md">
+<div class="flex items-center gap-space-sm overflow-x-auto px-margin pb-space-xs" id="event-category-chips">
+<button class="category-chip shrink-0 px-4 py-2 rounded-full bg-primary text-on-primary font-label-lg text-label-lg shadow-[0_4px_16px_rgba(229,169,60,0.3)] transition-all duration-200 active:scale-95" data-category="all" type="button">
+        All Events
+      </button>
+<button class="category-chip shrink-0 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-lg text-label-lg transition-all duration-200 active:scale-95" data-category="concerts" type="button">
+        Concerts
+      </button>
+<button class="category-chip shrink-0 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-lg text-label-lg transition-all duration-200 active:scale-95" data-category="galas" type="button">
+        Film Galas
+      </button>
+<button class="category-chip shrink-0 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-lg text-label-lg transition-all duration-200 active:scale-95" data-category="conventions" type="button">
+        Conventions
+      </button>
+<button class="category-chip shrink-0 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-lg text-label-lg transition-all duration-200 active:scale-95" data-category="dining" type="button">
+        Dining
+      </button>
+</div>
+</section>
+<section class="flex flex-col gap-space-lg px-margin" id="events-list">
+<article class="event-card flex flex-col w-full rounded-xl bg-surface-container overflow-hidden shadow-xl transition-all duration-300" data-event-category="concerts">
+<div class="relative w-full h-52 bg-surface-container-lowest overflow-hidden">
+<img class="w-full h-full object-cover" data-alt="A grand cinematic symphony concert at night inside a dark obsidian amphitheater, warm golden spotlights illuminating a silhouetted orchestra and maestro on stage, atmospheric mist, ultra-luxury VIP concert photography with deep charcoal shadows and luminous gold highlights." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBveQk0TRDqMX9TeqeqNVaNWkEp1gU_vqmzV6RqyyrX94-Ftwmd83imrz3MXkVgbV3cCcxv887qt1yHeDedlDQ-fNB15x3aX_Gop0GiQ20LH25MNs0bAZtIV6WxJVxU4pcDSUqbfv-P1EXpDPu8KNKCAHzY_qBM-Nu-8nLhctnLXCLiyBj1OUyMEJMLNIYyzvhQ0WHp_ZPMePfAP_y-VKgwMjElNPaagYcylbfyIQ">
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container via-surface-container/30 to-transparent"></div>
+<div class="absolute top-3 left-3 flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-lowest/85 backdrop-blur-md shadow-md">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">workspace_premium</span>
+<span class="font-label-sm text-label-sm text-primary uppercase tracking-wider">Exclusive VIP Passes</span>
+</div>
+<div class="absolute top-3 right-3 flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/20 backdrop-blur-md shadow-[0_0_16px_rgba(229,169,60,0.3)]">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">stars</span>
+<span class="font-label-sm text-label-sm text-tertiary-fixed">+250 CineCoins</span>
+</div>
+</div>
+<div class="flex flex-col gap-space-md p-space-md">
+<div class="flex flex-col gap-space-xs">
+<h2 class="font-headline-md text-headline-md text-on-surface leading-snug">A.R. Rahman Live Symphony</h2>
+<div class="flex flex-wrap items-center gap-x-space-md gap-y-space-xs text-on-surface-variant">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">location_on</span>
+<span class="font-body-sm text-body-sm">Guntur Stadium</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">calendar_today</span>
+<span class="font-body-sm text-body-sm">Nov 28 • 07:30 PM</span>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between gap-space-md pt-space-xs bg-surface-container-low/60 -mx-space-md -mb-space-md px-space-md py-space-md">
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-outline uppercase">Starting At</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">From ₹1,499</span>
+</div>
+<button class="book-pass-btn px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-lg text-label-lg shadow-[0_4px_16px_rgba(229,169,60,0.3)] hover:bg-primary-fixed-dim transition-all duration-200 active:scale-95" type="button">
+            BOOK PASSES
+          </button>
+</div>
+</div>
+</article>
+<article class="event-card flex flex-col w-full rounded-xl bg-surface-container overflow-hidden shadow-xl transition-all duration-300" data-event-category="galas">
+<div class="relative w-full h-52 bg-surface-container-lowest overflow-hidden">
+<img class="w-full h-full object-cover" data-alt="An opulent black-tie film premiere gala inside a grand Neo-Cinematic opera hall, warm golden chandeliers reflecting on dark polished marble floors, velvet curtains, subtle champagne glow, ultra-premium editorial photography in obsidian and gold tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBgAgj2IDr0tt0l9BP4LlOBdfHIkuukadSJTsI0KVD6yvc3YMlmalV7IifE7W2InfdS3uf0uQJ1PqrazFEF-3uyisj82wMD0co7bgCRacv5BIi7zdRLwJP0_pDCUyjIVKg3nUVrCOHfI1jkOL-5RjO2j9xF8Jts5uUoL19s6Gwnui4aVQ1a_00Iu6HPYlRk8g-PHKy3gh8CykPQ35cJFuSt5wMZYMhJRjWnL_oPVA">
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container via-surface-container/30 to-transparent"></div>
+<div class="absolute top-3 left-3 flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-lowest/85 backdrop-blur-md shadow-md">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">theater_comedy</span>
+<span class="font-label-sm text-label-sm text-tertiary-fixed uppercase tracking-wider">Black-Tie Premiere</span>
+</div>
+</div>
+<div class="flex flex-col gap-space-md p-space-md">
+<div class="flex flex-col gap-space-xs">
+<h2 class="font-headline-md text-headline-md text-on-surface leading-snug">Film Gala 2025</h2>
+<div class="flex flex-wrap items-center gap-x-space-md gap-y-space-xs text-on-surface-variant">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">location_on</span>
+<span class="font-body-sm text-body-sm">Royal Opera Hall</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">calendar_today</span>
+<span class="font-body-sm text-body-sm">Nov 04 • 08:00 PM</span>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between gap-space-md pt-space-xs bg-surface-container-low/60 -mx-space-md -mb-space-md px-space-md py-space-md">
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-outline uppercase">Starting At</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">From ₹2,199</span>
+</div>
+<button class="book-pass-btn px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-lg text-label-lg shadow-[0_4px_16px_rgba(229,169,60,0.3)] hover:bg-primary-fixed-dim transition-all duration-200 active:scale-95" type="button">
+            BOOK PASSES
+          </button>
+</div>
+</div>
+</article>
+<div class="hidden flex-col items-center justify-center text-center gap-space-md p-space-xl rounded-xl bg-surface-container shadow-lg" id="empty-events-state">
+<div class="w-14 h-14 rounded-full bg-primary/15 flex items-center justify-center text-primary shadow-[0_0_20px_rgba(229,169,60,0.25)]">
+<span class="material-symbols-outlined text-[28px]">auto_awesome</span>
+</div>
+<div class="flex flex-col gap-space-xs">
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Curating Next Experiences</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant max-w-[260px]">Private engagements in this category are currently being finalized for Guntur, AP.</p>
+</div>
+<button class="px-4 py-2 rounded-full bg-surface-container-high text-primary font-label-md text-label-md hover:bg-primary hover:text-on-primary transition-colors" id="reset-filter-btn" type="button">
+        View All Events
+      </button>
+</div>
+</section>
+</div>
+<script>
+  (function () {
+    const chips = document.querySelectorAll('.category-chip');
+    const cards = document.querySelectorAll('.event-card');
+    const emptyState = document.getElementById('empty-events-state');
+    const resetBtn = document.getElementById('reset-filter-btn');
+
+    function setActiveCategory(category) {
+      chips.forEach((chip) => {
+        const isSelected = chip.getAttribute('data-category') === category;
+        if (isSelected) {
+          chip.classList.remove('bg-surface-container', 'text-on-surface-variant');
+          chip.classList.add('bg-primary', 'text-on-primary', 'shadow-[0_4px_16px_rgba(229,169,60,0.3)]');
+        } else {
+          chip.classList.remove('bg-primary', 'text-on-primary', 'shadow-[0_4px_16px_rgba(229,169,60,0.3)]');
+          chip.classList.add('bg-surface-container', 'text-on-surface-variant');
+        }
+      });
+
+      let visibleCount = 0;
+      cards.forEach((card) => {
+        const cardCat = card.getAttribute('data-event-category');
+        if (category === 'all' || cardCat === category) {
+          card.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+
+      if (visibleCount === 0) {
+        emptyState.classList.remove('hidden');
+        emptyState.classList.add('flex');
+      } else {
+        emptyState.classList.add('hidden');
+        emptyState.classList.remove('flex');
+      }
+    }
+
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        setActiveCategory(chip.getAttribute('data-category'));
+      });
+    });
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => setActiveCategory('all'));
+    }
+
+    document.querySelectorAll('.book-pass-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const originalText = btn.textContent.trim();
+        btn.textContent = 'RESERVED';
+        btn.classList.add('opacity-90');
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.classList.remove('opacity-90');
+        }, 1200);
+      });
+    });
+  })();
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl shadow-[0_-8px_32px_rgba(0,0,0,0.7)] transition-all duration-300 ease-in-out transform translate-y-0 opacity-100" data-active-classes="text-primary font-bold shadow-[0_-2px_12px_rgba(229,169,60,0.35)]"><div class="flex justify-around items-center h-16 px-space-sm"><a class="flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-all duration-200" data-path="home" href="../cinevenue_home_screen/code.html"><span class="material-symbols-outlined text-[22px]">roofing</span><span class="font-label-sm text-label-sm tracking-wider">Home</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-all duration-200" data-path="movies" href="../cinevenue_movies_listing_screen/code.html"><span class="material-symbols-outlined text-[22px]">movie</span><span class="font-label-sm text-label-sm tracking-wider">Movies</span></a><a class="flex flex-col items-center justify-center -mt-6 min-w-[64px] transition-transform duration-200 active:scale-95" data-path="cinecoins" href="#"><div class="w-12 h-12 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-[0_0_20px_rgba(229,169,60,0.45)] border-4 border-surface"><span class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 1;">stars</span></div><span class="font-label-sm text-label-sm text-primary font-semibold tracking-wider mt-0.5">CineCoins</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[44px] text-primary font-bold transition-all duration-200" data-path="events" href="../cinevenue_events_listing/code.html"><span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">confirmation_number</span><span class="font-label-sm text-label-sm tracking-wider">Events</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[44px] text-on-surface-variant hover:text-on-surface transition-all duration-200" data-path="explore" href="../cinevenue_explore_b2b_services/code.html"><span class="material-symbols-outlined text-[22px]">travel_explore</span><span class="font-label-sm text-label-sm tracking-wider">Explore</span></a></div></nav>
+
+
+
+</body></html>

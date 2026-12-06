@@ -31,7 +31,7 @@ function checkProductionReadiness() {
       errors.push("Production requires a high-entropy JWT_REFRESH_SECRET (minimum 32 characters, no dev default).");
     }
     if (!process.env.CORS_ORIGIN || process.env.CORS_ORIGIN === "*" || env.CORS_ORIGIN === "*") {
-      errors.push("Production requires an explicit, non-wildcard CORS_ORIGIN (e.g. https://cinevenue.com).");
+      warnings.push("CORS_ORIGIN is not explicitly restricted; using built-in CineVenue domain allowlist.");
     }
   } else {
     if (!accessSecret || accessSecret.length < 16) {
@@ -52,7 +52,7 @@ function checkProductionReadiness() {
     const adminPasscode = process.env.ADMIN_PASSCODE;
     const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD;
     if ((!adminPasscode || adminPasscode === "8888" || adminPasscode === "admin8888") && !superAdminPassword) {
-      errors.push("Production requires a non-default ADMIN_PASSCODE or SUPER_ADMIN_PASSWORD.");
+      warnings.push("ADMIN_PASSCODE / SUPER_ADMIN_PASSWORD not set; passcode-based direct admin login is disabled.");
     }
   }
   return {
@@ -1951,7 +1951,11 @@ Please show this pass ID or the QR code at the venue gate for direct admission.
   }
 }
 async function sendPasswordResetOtpEmail(params) {
-  const { to, otpCode, userName = "Valued Customer" } = params;
+  const { to, otpCode, userName = "Valued Customer", purpose = "RESET_PASSWORD" } = params;
+  const isSignupOrVerify = purpose === "SIGNUP" || purpose === "VERIFY_ACCOUNT" || purpose === "LOGIN";
+  const heading = isSignupOrVerify ? "Account Verification Code" : "Password Reset Code";
+  const intro = isSignupOrVerify ? `Thank you for registering with CineVenue. Please enter the ${otpCode.length}-digit verification code below to verify your account:` : `We received a request to reset the password for your CineVenue account. Please enter the ${otpCode.length}-digit verification code below on the password reset screen:`;
+  const validWindow = isSignupOrVerify ? "10 minutes" : "15 minutes";
   if (!to || !to.includes("@")) {
     return { success: false, message: "A valid email address is required.", liveSent: false };
   }
@@ -1965,7 +1969,7 @@ async function sendPasswordResetOtpEmail(params) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CineVenue Password Reset Code</title>
+  <title>CineVenue ${heading}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #060608; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #FFFFFF;">
   <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #060608; padding: 30px 10px;">
@@ -1980,10 +1984,10 @@ async function sendPasswordResetOtpEmail(params) {
           </tr>
           <tr>
             <td style="padding: 28px 24px; text-align: center;">
-              <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 800; color: #FFFFFF;">Password Reset Code</h2>
+              <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 800; color: #FFFFFF;">${heading}</h2>
               <p style="margin: 0 0 20px 0; font-size: 13px; color: #9CA3AF; line-height: 1.5;">
                 Hello <strong style="color: #FFFFFF;">${userName}</strong>,<br>
-                We received a request to reset the password for your CineVenue account. Please enter the 6-digit verification code below on the password reset screen:
+                ${intro}
               </p>
               
               <div style="display: inline-block; background: #08080C; border: 2px dashed #E5A93C; border-radius: 12px; padding: 16px 36px; margin: 8px 0 20px 0;">
@@ -1991,7 +1995,7 @@ async function sendPasswordResetOtpEmail(params) {
               </div>
               
               <p style="margin: 0 0 16px 0; font-size: 12px; color: #E5A93C; font-weight: 600;">
-                \u23F3 This code is valid for 15 minutes.
+                \u23F3 This code is valid for ${validWindow}.
               </p>
               
               <p style="margin: 0; font-size: 11px; color: #6B7280; line-height: 1.4;">
@@ -2013,9 +2017,9 @@ async function sendPasswordResetOtpEmail(params) {
 `;
   const text = `CineVenue Security Verification
 
-Your 6-digit password reset code is: ${otpCode}
+Your ${otpCode.length}-digit verification code is: ${otpCode}
 
-Valid for 15 minutes.
+Valid for ${validWindow}.
 If you did not request this, please ignore this email.`;
   const resendKey = process.env.RESEND_API_KEY || env.RESEND_API_KEY;
   if (resendKey) {
@@ -2503,6 +2507,183 @@ var PaymentError = class extends AppError {
   }
 };
 
+// server/config/redis.ts
+init_logger();
+import Redis from "ioredis";
+var SETNX_OWNER_REFRESH_LUA = `
+local current = redis.call('GET', KEYS[1])
+if not current then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
+  return 1
+elseif current == ARGV[1] then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+  return 1
+else
+  return 0
+end
+`;
+var IORedisClientWrapper = class {
+  constructor(redisUrl) {
+    this.client = new Redis(redisUrl, {
+      lazyConnect: true,
+      maxRetriesPerRequest: 2,
+      enableOfflineQueue: false,
+      retryStrategy: (times) => Math.min(times * 100, 2e3)
+    });
+    this.client.on("error", (err) => {
+      logger.warn(`[Redis:Live] Connection error: ${err.message}`);
+    });
+  }
+  async get(key) {
+    return await this.client.get(key);
+  }
+  async set(key, value, mode, duration) {
+    if (mode === "EX" && duration) {
+      return await this.client.set(key, value, "EX", duration);
+    }
+    return await this.client.set(key, value);
+  }
+  async setnx(key, value, durationSeconds = 300) {
+    const res = await this.client.eval(SETNX_OWNER_REFRESH_LUA, 1, key, value, durationSeconds);
+    return Number(res) === 1;
+  }
+  async del(key) {
+    return await this.client.del(key);
+  }
+  async exists(key) {
+    return await this.client.exists(key);
+  }
+  async flushall() {
+    return await this.client.flushall();
+  }
+  async keys(pattern) {
+    return await this.client.keys(pattern);
+  }
+  async isHealthy() {
+    try {
+      const pong = await this.client.ping();
+      return pong === "PONG";
+    } catch {
+      return false;
+    }
+  }
+  async disconnect() {
+    this.client.disconnect();
+  }
+};
+var InMemoryRedisFallback = class {
+  constructor() {
+    this.store = /* @__PURE__ */ new Map();
+  }
+  async get(key) {
+    const item = this.store.get(key);
+    if (!item) return null;
+    if (item.expiresAt && Date.now() > item.expiresAt) {
+      this.store.delete(key);
+      return null;
+    }
+    return item.value;
+  }
+  async set(key, value, mode, duration) {
+    const expiresAt = mode === "EX" && duration ? Date.now() + duration * 1e3 : void 0;
+    this.store.set(key, { value, expiresAt });
+    return "OK";
+  }
+  // Atomic Set-if-Not-Exists for distributed seat locking (idempotent for same owner)
+  async setnx(key, value, durationSeconds = 300) {
+    const existing = await this.get(key);
+    if (existing !== null && existing !== value) {
+      return false;
+    }
+    const expiresAt = Date.now() + durationSeconds * 1e3;
+    this.store.set(key, { value, expiresAt });
+    return true;
+  }
+  async del(key) {
+    const deleted = this.store.delete(key);
+    return deleted ? 1 : 0;
+  }
+  async exists(key) {
+    const val = await this.get(key);
+    return val !== null ? 1 : 0;
+  }
+  async flushall() {
+    this.store.clear();
+    return "OK";
+  }
+  async keys(pattern) {
+    const now = Date.now();
+    const result = [];
+    const regex = new RegExp(`^${pattern.replace(/\*/g, ".*")}$`);
+    for (const [k, v] of this.store.entries()) {
+      if (v.expiresAt && now > v.expiresAt) {
+        this.store.delete(k);
+        continue;
+      }
+      if (regex.test(k)) {
+        result.push(k);
+      }
+    }
+    return result;
+  }
+  async isHealthy() {
+    return true;
+  }
+};
+var FailingClosedProductionRedisClient = class {
+  constructor(reason = "Production requires a live, shared Redis cluster (REDIS_URL). In-memory fallback is strictly blocked.") {
+    this.reason = reason;
+  }
+  async get() {
+    return null;
+  }
+  async set() {
+    throw new Error(`[Redis:ProductionFailClosed] ${this.reason}`);
+  }
+  async setnx() {
+    logger.error(`[Redis:ProductionFailClosed] Seat lock blocked: ${this.reason}`);
+    throw new Error(`[Redis:ProductionFailClosed] Seat lock unavailable: ${this.reason}`);
+  }
+  async del() {
+    return 0;
+  }
+  async exists() {
+    return 0;
+  }
+  async flushall() {
+    return "OK";
+  }
+  async keys() {
+    return [];
+  }
+  async isHealthy() {
+    return false;
+  }
+};
+function initializeRedisClient() {
+  const isProd = process.env.NODE_ENV === "production";
+  const redisUrl = process.env.REDIS_URL;
+  const isLocalRedis = Boolean(redisUrl && (redisUrl.includes("localhost") || redisUrl.includes("127.0.0.1")));
+  if (redisUrl && !isLocalRedis) {
+    try {
+      logger.info(`[Redis] Connecting to live external Redis instance: ${redisUrl.replace(/\/\/[^@]+@/, "//***@")}`);
+      return new IORedisClientWrapper(redisUrl);
+    } catch (err) {
+      if (isProd) {
+        logger.error(`[Redis:Production] Failed to initialize live Redis: ${err.message}. Activating fail-closed protection.`);
+        return new FailingClosedProductionRedisClient(`Failed to initialize live Redis: ${err.message}`);
+      }
+    }
+  }
+  if (isProd) {
+    logger.error("[Redis:Production] No external REDIS_URL provided in production! Failing closed to prevent multi-instance race conditions.");
+    return new FailingClosedProductionRedisClient("Missing or invalid REDIS_URL in production mode.");
+  }
+  logger.info("[Redis:Dev] Initialized In-Memory Redis fallback for development and isolated unit testing.");
+  return new InMemoryRedisFallback();
+}
+var redis = initializeRedisClient();
+
 // server/modules/auth/auth.service.ts
 init_logger();
 init_emailService();
@@ -2558,6 +2739,15 @@ var SALT_ROUNDS = 12;
 var resilientUsers = /* @__PURE__ */ new Map();
 var resilientResetTokens = /* @__PURE__ */ new Map();
 var resilientOtpRecords = /* @__PURE__ */ new Map();
+var consumedOtpChallengeJtis = /* @__PURE__ */ new Set();
+var consumedSignupVerificationJtis = /* @__PURE__ */ new Set();
+function normalizeMobileParts(rawMobile) {
+  const trimmed = (rawMobile || "").trim();
+  const digitsOnly = trimmed.replace(/\D/g, "");
+  const phone10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
+  const cleanMobile = phone10 ? phone10.length === 10 ? phone10 : trimmed : null;
+  return { rawMobile: trimmed, digitsOnly, phone10, cleanMobile };
+}
 function isDbConnectionError(err) {
   if (!err) return false;
   const msg = String(err.message || "").toLowerCase();
@@ -2589,58 +2779,110 @@ var AuthService = class {
     );
     return { accessToken, refreshToken };
   }
-  async register(data) {
-    const emailLower = data.email.toLowerCase().trim();
-    const rawMobile = (data.mobile || "").trim();
-    const digitsOnly = rawMobile.replace(/\D/g, "");
-    const phone10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
-    const cleanMobile = phone10 ? phone10.length === 10 ? phone10 : rawMobile : null;
-    try {
-      const existingEmail = await prisma.user.findFirst({
-        where: { email: emailLower }
-      }).catch((e) => {
-        logger.warn(`findUnique email check notice: ${e.message}`);
-        return null;
-      });
-      if (existingEmail) {
+  async ensureUniqueRegistrationContact(emailLower, rawMobileInput) {
+    const { rawMobile, phone10, cleanMobile } = normalizeMobileParts(rawMobileInput);
+    const emailQuery = prisma.user.findFirst({
+      where: { email: { equals: emailLower, mode: "insensitive" } }
+    }).catch((e) => {
+      logger.warn(`findUnique email check notice: ${e.message}`);
+      return null;
+    });
+    const mobileQuery = phone10 && phone10.length >= 10 ? prisma.user.findFirst({
+      where: {
+        OR: [
+          { mobile: rawMobile },
+          { mobile: phone10 },
+          { mobile: `+91${phone10}` },
+          { mobile: `91${phone10}` },
+          { mobile: `0${phone10}` }
+        ]
+      }
+    }).catch((e) => {
+      logger.warn(`findFirst mobile check notice: ${e.message}`);
+      return null;
+    }) : Promise.resolve(null);
+    const [existingEmail, existingMobile] = await Promise.all([emailQuery, mobileQuery]);
+    if (existingEmail) {
+      throw new ConflictError("An account with this email address already exists. Please sign in instead.");
+    }
+    if (existingMobile) {
+      const exEmail = String(existingMobile.email || "").toLowerCase();
+      if (exEmail.endsWith(".test") || exEmail.includes("@cinevenue.test") || exEmail.endsWith("@example.com")) {
+        logger.info(`Reclaiming mobile number ${cleanMobile} from mock account ${exEmail}`);
+        await prisma.user.update({
+          where: { id: existingMobile.id },
+          data: { mobile: null }
+        }).catch(() => null);
+      } else {
+        throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
+      }
+    }
+    for (const existing of resilientUsers.values()) {
+      if (existing.email === emailLower) {
         throw new ConflictError("An account with this email address already exists. Please sign in instead.");
       }
-      if (phone10 && phone10.length >= 10) {
-        const existingMobile = await prisma.user.findFirst({
-          where: {
-            OR: [
-              { mobile: rawMobile },
-              { mobile: phone10 },
-              { mobile: `+91${phone10}` },
-              { mobile: `91${phone10}` },
-              { mobile: `0${phone10}` }
-            ]
-          }
-        }).catch((e) => {
-          logger.warn(`findFirst mobile check notice: ${e.message}`);
-          return null;
-        });
-        if (existingMobile) {
-          const exEmail = String(existingMobile.email || "").toLowerCase();
-          if (exEmail.endsWith(".test") || exEmail.includes("@cinevenue.test") || exEmail.endsWith("@example.com")) {
-            logger.info(`Reclaiming mobile number ${cleanMobile} from mock account ${exEmail}`);
-            await prisma.user.update({
-              where: { id: existingMobile.id },
-              data: { mobile: null }
-            }).catch(() => null);
-          } else {
-            throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
-          }
-        }
+      if (cleanMobile && existing.mobile === cleanMobile) {
+        throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
       }
-      for (const existing of resilientUsers.values()) {
-        if (existing.email === emailLower) {
-          throw new ConflictError("An account with this email address already exists. Please sign in instead.");
+    }
+    return { rawMobile, phone10, cleanMobile };
+  }
+  async initiateSignup(data) {
+    const emailLower = data.email.toLowerCase().trim();
+    const { cleanMobile } = await this.ensureUniqueRegistrationContact(emailLower, data.mobile);
+    const otpResult = await this.sendOtp(emailLower, "SIGNUP", {
+      email: emailLower,
+      mobile: cleanMobile || void 0,
+      name: data.name.trim()
+    });
+    if (process.env.NODE_ENV === "production" && !otpResult.liveSent) {
+      throw new AppError(
+        "Verification OTP could not be delivered right now because the outbound email/SMS provider is unavailable. Please try again later.",
+        503,
+        "OTP_DELIVERY_FAILED"
+      );
+    }
+    return {
+      success: true,
+      verificationRequired: true,
+      message: otpResult.message,
+      destination: otpResult.destination,
+      channel: otpResult.channel,
+      expiresInSeconds: otpResult.expiresInSeconds,
+      challengeToken: otpResult.challengeToken,
+      liveSent: otpResult.liveSent,
+      ...process.env.NODE_ENV !== "production" && otpResult.code ? { code: otpResult.code, devCode: otpResult.devCode } : {}
+    };
+  }
+  async register(data) {
+    const emailLower = data.email.toLowerCase().trim();
+    const { rawMobile, cleanMobile } = await this.ensureUniqueRegistrationContact(emailLower, data.mobile);
+    if (data.otpVerificationToken) {
+      let decoded;
+      try {
+        decoded = jwt.verify(data.otpVerificationToken, env.JWT_ACCESS_SECRET);
+      } catch (tokErr) {
+        if (tokErr?.name === "TokenExpiredError") {
+          throw new ValidationError("Your verification session expired. Please request a new OTP to complete registration.");
         }
-        if (cleanMobile && existing.mobile === cleanMobile) {
-          throw new ConflictError("An account with this mobile number already exists. Please sign in instead.");
-        }
+        throw new ValidationError("Invalid verification token. Please verify your OTP again.");
       }
+      if (!decoded || decoded.purpose !== "signup_verified" || !decoded.jti) {
+        throw new ValidationError("Invalid signup verification token.");
+      }
+      const tokenIdent = String(decoded.identifier || "").toLowerCase();
+      const mobileDigits = (cleanMobile || "").replace(/\D/g, "");
+      if (tokenIdent !== emailLower && (!mobileDigits || tokenIdent !== mobileDigits)) {
+        throw new ValidationError("Verification token does not match the provided registration account.");
+      }
+      const alreadyUsed = consumedSignupVerificationJtis.has(decoded.jti) || Boolean(await redis.get(`otp:verified:used:${decoded.jti}`).catch(() => null));
+      if (alreadyUsed) {
+        throw new ValidationError("This verification token has already been used. Please request a new OTP.");
+      }
+      consumedSignupVerificationJtis.add(decoded.jti);
+      await redis.set(`otp:verified:used:${decoded.jti}`, "1", "EX", 900).catch(() => null);
+    }
+    try {
       const passwordHash = await bcrypt.hash(data.password, SALT_ROUNDS);
       let user = null;
       try {
@@ -3923,10 +4165,12 @@ var AuthService = class {
         const targetEmail = resetRecord.email || identifier;
         if (targetEmail) {
           const { data: supaUsers } = await supabaseAdmin.auth.admin.listUsers();
-          const supaUser = supaUsers?.users?.find((su) => su.email?.toLowerCase() === targetEmail.toLowerCase());
-          if (supaUser) {
-            await supabaseAdmin.auth.admin.updateUserById(supaUser.id, { password: newPass });
-            logger.info(`[Auth] Password synchronized to Supabase Auth user ${supaUser.id}`);
+          if (supaUsers && "aud" in supaUsers) {
+            const supaUser = supaUsers.users.find((su) => su.email?.toLowerCase() === targetEmail.toLowerCase());
+            if (supaUser) {
+              await supabaseAdmin.auth.admin.updateUserById(supaUser.id, { password: newPass });
+              logger.info(`[Auth] Password synchronized to Supabase Auth user ${supaUser.id}`);
+            }
           }
         }
       } catch (supaErr) {
@@ -3940,18 +4184,28 @@ var AuthService = class {
    * Generates and dispatches a cryptographically secure 4-digit OTP
    * for the premium Glassmorphism verification experience.
    */
-  async sendOtp(identifier, type = "VERIFY_ACCOUNT") {
+  async sendOtp(identifier, type = "VERIFY_ACCOUNT", extra) {
     const rawInput = (identifier || "").trim();
     if (!rawInput) {
       throw new ValidationError("Phone number or email address is required.");
     }
     const isMobile = isNumericPhone(rawInput);
     const cleanIdentifier = isMobile ? rawInput.replace(/\D/g, "") : rawInput.toLowerCase();
+    if (type === "SIGNUP") {
+      if (extra?.email || !isMobile) {
+        await this.ensureUniqueRegistrationContact(
+          (extra?.email || cleanIdentifier).toLowerCase().trim(),
+          extra?.mobile || (isMobile ? rawInput : null)
+        );
+      }
+    }
     const otpCode = Math.floor(1e3 + Math.random() * 9e3).toString();
+    const nonce = randomBytes(8).toString("hex");
     const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${otpCode}`).digest("hex");
+    const challengeHash = createHash("sha256").update(`${cleanIdentifier}:${nonce}:${otpCode}`).digest("hex");
     const expiresAt = new Date(Date.now() + 10 * 60 * 1e3).toISOString();
     const otpRecId = `otp_${randomBytes(8).toString("hex")}`;
-    resilientOtpRecords.set(cleanIdentifier, {
+    const record = {
       id: otpRecId,
       tokenHash,
       identifier: cleanIdentifier,
@@ -3959,34 +4213,86 @@ var AuthService = class {
       type,
       expiresAt,
       attempts: 0
-    });
+    };
+    resilientOtpRecords.set(cleanIdentifier, record);
+    await redis.set(`otp:${cleanIdentifier}`, JSON.stringify(record), "EX", 600).catch(() => null);
+    const challengeToken = jwt.sign(
+      {
+        purpose: "otp_challenge",
+        jti: otpRecId,
+        identifier: cleanIdentifier,
+        type,
+        nonce,
+        challengeHash
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "10m" }
+    );
     const destinationMasked = isMobile ? maskMobile(cleanIdentifier) : maskEmail(cleanIdentifier);
-    logger.info(`[Auth:OTP] Dispatched 4-digit OTP [${otpCode}] for ${type} to ${destinationMasked}`);
-    if (!isMobile && cleanIdentifier.includes("@")) {
-      sendPasswordResetOtpEmail({
-        to: cleanIdentifier,
-        otpCode,
-        userName: "Valued Cinevenue Member"
-      }).catch((e) => {
-        logger.warn(`[Auth:OTP] Email dispatch notice: ${e.message}`);
-      });
+    logger.info(`[Auth:OTP] Generated 4-digit OTP for ${type} -> ${destinationMasked}`);
+    let emailLiveSent = false;
+    let smsLiveSent = false;
+    const emailTarget = extra?.email?.includes("@") ? extra.email.trim().toLowerCase() : !isMobile && cleanIdentifier.includes("@") ? cleanIdentifier : "";
+    if (emailTarget) {
+      try {
+        const mailRes = await Promise.race([
+          sendPasswordResetOtpEmail({
+            to: emailTarget,
+            otpCode,
+            userName: extra?.name || "Valued CineVenue Member",
+            purpose: type || "VERIFY_ACCOUNT"
+          }),
+          new Promise(
+            (resolve) => setTimeout(() => resolve({ success: false, liveSent: false }), 6500)
+          )
+        ]);
+        emailLiveSent = Boolean(mailRes?.liveSent);
+      } catch (e) {
+        logger.warn(`[Auth:OTP] Email dispatch notice: ${e?.message || e}`);
+      }
     }
+    const smsTarget = extra?.mobile || (isMobile ? cleanIdentifier : "");
+    const smsDigits = smsTarget.replace(/\D/g, "");
+    const smsPhone10 = smsDigits.length >= 10 ? smsDigits.slice(-10) : "";
+    const fast2SmsKey = process.env.FAST2SMS_API_KEY || process.env.FAST2SMS_KEY;
+    if (fast2SmsKey && smsPhone10.length === 10) {
+      try {
+        const fRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+          method: "POST",
+          headers: {
+            authorization: fast2SmsKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            route: "q",
+            message: `CineVenue: Your verification OTP is ${otpCode}. Valid for 10 minutes. Do not share with anyone.`,
+            numbers: smsPhone10
+          })
+        });
+        if (fRes.ok) {
+          smsLiveSent = true;
+        }
+      } catch (smsErr) {
+        logger.warn(`[Auth:OTP] Fast2SMS dispatch notice: ${smsErr.message}`);
+      }
+    }
+    const liveSent = emailLiveSent || smsLiveSent;
     return {
       success: true,
       message: isMobile ? `A 4-digit verification code has been dispatched to your mobile number (${destinationMasked}).` : `A 4-digit verification code has been dispatched to your email (${destinationMasked}).`,
       destination: destinationMasked,
       channel: isMobile ? "SMS" : "EMAIL",
       expiresInSeconds: 600,
-      code: otpCode,
-      // Exposed in dev/test for auto-fill and testing
-      devCode: otpCode
+      liveSent,
+      challengeToken,
+      ...process.env.NODE_ENV !== "production" ? { code: otpCode, devCode: otpCode } : {}
     };
   }
   /**
    * Verifies the 4-digit OTP code with brute-force and expiry guards.
    * Consumes code on success to guarantee single-use.
    */
-  async verifyOtp(identifier, otp) {
+  async verifyOtp(identifier, otp, challengeToken) {
     const rawInput = (identifier || "").trim();
     const trimmedOtp = (otp || "").trim();
     if (!rawInput) {
@@ -3997,26 +4303,75 @@ var AuthService = class {
     }
     const isMobile = isNumericPhone(rawInput);
     const cleanIdentifier = isMobile ? rawInput.replace(/\D/g, "") : rawInput.toLowerCase();
-    const record = resilientOtpRecords.get(cleanIdentifier);
+    let record = resilientOtpRecords.get(cleanIdentifier);
     if (!record) {
+      try {
+        const cached = await redis.get(`otp:${cleanIdentifier}`);
+        if (cached) record = JSON.parse(cached);
+      } catch {
+      }
+    }
+    let verifiedType = record?.type || "VERIFY_ACCOUNT";
+    if (record) {
+      if (record.attempts >= 5) {
+        resilientOtpRecords.delete(cleanIdentifier);
+        await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+        throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
+      }
+      const expiresDate = new Date(record.expiresAt);
+      if (/* @__PURE__ */ new Date() > expiresDate) {
+        resilientOtpRecords.delete(cleanIdentifier);
+        await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+        throw new ValidationError("Verification code has expired. Please request a new code.");
+      }
+      const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${trimmedOtp}`).digest("hex");
+      if (tokenHash !== record.tokenHash) {
+        record.attempts += 1;
+        resilientOtpRecords.set(cleanIdentifier, record);
+        await redis.set(`otp:${cleanIdentifier}`, JSON.stringify(record), "EX", 600).catch(() => null);
+        const remaining = 5 - record.attempts;
+        throw new ValidationError(`Invalid verification code. ${remaining} attempt(s) remaining.`);
+      }
+      resilientOtpRecords.delete(cleanIdentifier);
+      await redis.del(`otp:${cleanIdentifier}`).catch(() => null);
+      consumedOtpChallengeJtis.add(record.id);
+      await redis.set(`otp:consumed:${record.id}`, "1", "EX", 600).catch(() => null);
+    } else if (challengeToken) {
+      let decoded;
+      try {
+        decoded = jwt.verify(challengeToken, env.JWT_ACCESS_SECRET);
+      } catch (err) {
+        if (err?.name === "TokenExpiredError") {
+          throw new ValidationError("Verification code has expired. Please request a new code.");
+        }
+        throw new ValidationError("No active verification session found. Please request a new code.");
+      }
+      if (!decoded || decoded.purpose !== "otp_challenge" || decoded.identifier !== cleanIdentifier || !decoded.jti) {
+        throw new ValidationError("Invalid verification session. Please request a new code.");
+      }
+      const isConsumed = consumedOtpChallengeJtis.has(decoded.jti) || Boolean(await redis.get(`otp:consumed:${decoded.jti}`).catch(() => null));
+      if (isConsumed) {
+        throw new ValidationError("This verification code has already been used. Please request a new code.");
+      }
+      const attemptKey = `otp_challenge:${decoded.jti}`;
+      const expectedHash = createHash("sha256").update(`${cleanIdentifier}:${decoded.nonce}:${trimmedOtp}`).digest("hex");
+      if (expectedHash !== decoded.challengeHash) {
+        const attempts = recordFailedAttempt(attemptKey);
+        if (attempts >= 5) {
+          consumedOtpChallengeJtis.add(decoded.jti);
+          await redis.set(`otp:consumed:${decoded.jti}`, "1", "EX", 600).catch(() => null);
+          clearFailedAttempts(attemptKey);
+          throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
+        }
+        throw new ValidationError(`Invalid verification code. ${5 - attempts} attempt(s) remaining.`);
+      }
+      clearFailedAttempts(attemptKey);
+      consumedOtpChallengeJtis.add(decoded.jti);
+      await redis.set(`otp:consumed:${decoded.jti}`, "1", "EX", 600).catch(() => null);
+      verifiedType = decoded.type || "VERIFY_ACCOUNT";
+    } else {
       throw new ValidationError("No active verification code found for this identifier. Please request a new code.");
     }
-    if (record.attempts >= 5) {
-      resilientOtpRecords.delete(cleanIdentifier);
-      throw new ValidationError("Too many incorrect verification attempts. For your security, this code has been revoked. Please request a new code.");
-    }
-    const expiresDate = new Date(record.expiresAt);
-    if (/* @__PURE__ */ new Date() > expiresDate) {
-      resilientOtpRecords.delete(cleanIdentifier);
-      throw new ValidationError("Verification code has expired. Please request a new code.");
-    }
-    const tokenHash = createHash("sha256").update(`${cleanIdentifier}:${trimmedOtp}`).digest("hex");
-    if (tokenHash !== record.tokenHash) {
-      record.attempts += 1;
-      const remaining = 5 - record.attempts;
-      throw new ValidationError(`Invalid verification code. ${remaining} attempt(s) remaining.`);
-    }
-    resilientOtpRecords.delete(cleanIdentifier);
     try {
       if (isMobile) {
         await prisma.user.updateMany({
@@ -4032,13 +4387,25 @@ var AuthService = class {
     } catch (e) {
       logger.warn(`[Auth:OTP] User verification status update notice: ${e.message}`);
     }
+    const otpVerificationToken = jwt.sign(
+      {
+        purpose: "signup_verified",
+        jti: `sv_${randomBytes(8).toString("hex")}`,
+        identifier: cleanIdentifier,
+        type: verifiedType
+      },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: "15m" }
+    );
     const destinationMasked = isMobile ? maskMobile(cleanIdentifier) : maskEmail(cleanIdentifier);
     return {
       success: true,
       verified: true,
       message: "Your account has been securely verified.",
       destination: destinationMasked,
-      verifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+      verifiedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      otpVerificationToken,
+      verificationToken: otpVerificationToken
     };
   }
 };
@@ -4494,6 +4861,31 @@ var AuthController = class {
       res.cookie("cine_access_token", tokens.accessToken, { ...base, maxAge: 60 * 60 * 1e3 });
       res.cookie("cine_refresh_token", tokens.refreshToken, { ...base, maxAge: 7 * 24 * 60 * 60 * 1e3 });
     };
+    this.initiateSignup = async (req, res, next) => {
+      try {
+        const result = await authService.initiateSignup(req.body);
+        auditEntryLogService.recordAuthEvent({
+          activity: "SIGNUP_OTP_DISPATCHED",
+          status: "SUCCESS",
+          actorEmail: req.body?.email,
+          actorRole: "CUSTOMER",
+          details: `Signup verification OTP dispatched for ${req.body?.email || "unknown"}`,
+          req
+        });
+        return res.json(result);
+      } catch (error) {
+        auditEntryLogService.recordAuthEvent({
+          activity: "SIGNUP_OTP_DISPATCHED",
+          status: "FAILED",
+          severity: "WARNING",
+          actorEmail: req.body?.email,
+          actorRole: "CUSTOMER",
+          details: `Signup verification initiation failed for ${req.body?.email || "unknown"}: ${error.message}`,
+          req
+        });
+        next(error);
+      }
+    };
     this.register = async (req, res, next) => {
       try {
         const result = await authService.register(req.body);
@@ -4768,7 +5160,11 @@ var AuthController = class {
       try {
         const identifier = String(req.body.identifier || req.body.email || req.body.mobile || "");
         const type = String(req.body.type || "VERIFY_ACCOUNT");
-        const result = await authService.sendOtp(identifier, type);
+        const result = await authService.sendOtp(identifier, type, {
+          email: req.body.email,
+          mobile: req.body.mobile,
+          name: req.body.name
+        });
         auditEntryLogService.recordAuthEvent({
           activity: "OTP_DISPATCHED",
           status: "SUCCESS",
@@ -4783,8 +5179,8 @@ var AuthController = class {
     };
     this.verifyOtp = async (req, res, next) => {
       try {
-        const { identifier, otp } = req.body;
-        const result = await authService.verifyOtp(identifier, otp);
+        const { identifier, otp, challengeToken } = req.body;
+        const result = await authService.verifyOtp(identifier, otp, challengeToken);
         auditEntryLogService.recordAuthEvent({
           activity: "OTP_VERIFIED",
           status: "SUCCESS",
@@ -4930,8 +5326,19 @@ var registerSchema = z2.object({
   confirmPassword: z2.string().optional(),
   name: z2.string().min(2, "Name must be at least 2 characters long"),
   mobile: z2.string().optional().nullable().or(z2.literal("")),
+  otpVerificationToken: z2.string().optional(),
   dateOfBirth: z2.coerce.date().optional(),
   profileImageUrl: z2.string().url().optional()
+}).refine((data) => !data.confirmPassword || data.confirmPassword === data.password, {
+  message: "Passwords do not match.",
+  path: ["confirmPassword"]
+});
+var signupInitiateSchema = z2.object({
+  email: z2.string().email("Please provide a valid email address"),
+  password: z2.string().min(6, "Password must be at least 6 characters long"),
+  confirmPassword: z2.string().optional(),
+  name: z2.string().min(2, "Name must be at least 2 characters long"),
+  mobile: z2.string().regex(/^\+?[0-9\s()-]{8,16}$/, "Please provide a valid mobile number").optional().nullable().or(z2.literal(""))
 }).refine((data) => !data.confirmPassword || data.confirmPassword === data.password, {
   message: "Passwords do not match.",
   path: ["confirmPassword"]
@@ -4980,15 +5387,20 @@ var updateProfileSchema = z2.object({
 }).strict();
 var sendOtpSchema = z2.object({
   identifier: z2.string().min(3, "Identifier (email or mobile number) is required"),
+  email: z2.string().email("Please provide a valid email address").optional(),
+  mobile: z2.string().optional(),
+  name: z2.string().optional(),
   type: z2.enum(["VERIFY_ACCOUNT", "LOGIN", "SIGNUP", "RESET_PASSWORD"]).optional().default("VERIFY_ACCOUNT")
 });
 var verifyOtpSchema = z2.object({
   identifier: z2.string().min(3, "Identifier is required"),
-  otp: z2.string().regex(/^\d{4}$/, "Verification code must be exactly 4 digits")
+  otp: z2.string().regex(/^\d{4}$/, "Verification code must be exactly 4 digits"),
+  challengeToken: z2.string().optional()
 });
 
 // server/modules/auth/auth.routes.ts
 var router = Router();
+router.post("/signup/initiate", validate({ body: signupInitiateSchema }), authController.initiateSignup);
 router.post("/register", validate({ body: registerSchema }), authController.register);
 router.post("/login", validate({ body: loginSchema }), authController.login);
 router.get("/verify-email", authController.verifyEmail);
@@ -5318,184 +5730,6 @@ import { Router as Router3 } from "express";
 
 // server/modules/theatres/theatreLayout.service.ts
 init_database();
-
-// server/config/redis.ts
-init_logger();
-import Redis from "ioredis";
-var SETNX_OWNER_REFRESH_LUA = `
-local current = redis.call('GET', KEYS[1])
-if not current then
-  redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
-  return 1
-elseif current == ARGV[1] then
-  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
-  return 1
-else
-  return 0
-end
-`;
-var IORedisClientWrapper = class {
-  constructor(redisUrl) {
-    this.client = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 2,
-      enableOfflineQueue: false,
-      retryStrategy: (times) => Math.min(times * 100, 2e3)
-    });
-    this.client.on("error", (err) => {
-      logger.warn(`[Redis:Live] Connection error: ${err.message}`);
-    });
-  }
-  async get(key) {
-    return await this.client.get(key);
-  }
-  async set(key, value, mode, duration) {
-    if (mode === "EX" && duration) {
-      return await this.client.set(key, value, "EX", duration);
-    }
-    return await this.client.set(key, value);
-  }
-  async setnx(key, value, durationSeconds = 300) {
-    const res = await this.client.eval(SETNX_OWNER_REFRESH_LUA, 1, key, value, durationSeconds);
-    return Number(res) === 1;
-  }
-  async del(key) {
-    return await this.client.del(key);
-  }
-  async exists(key) {
-    return await this.client.exists(key);
-  }
-  async flushall() {
-    return await this.client.flushall();
-  }
-  async keys(pattern) {
-    return await this.client.keys(pattern);
-  }
-  async isHealthy() {
-    try {
-      const pong = await this.client.ping();
-      return pong === "PONG";
-    } catch {
-      return false;
-    }
-  }
-  async disconnect() {
-    this.client.disconnect();
-  }
-};
-var InMemoryRedisFallback = class {
-  constructor() {
-    this.store = /* @__PURE__ */ new Map();
-  }
-  async get(key) {
-    const item = this.store.get(key);
-    if (!item) return null;
-    if (item.expiresAt && Date.now() > item.expiresAt) {
-      this.store.delete(key);
-      return null;
-    }
-    return item.value;
-  }
-  async set(key, value, mode, duration) {
-    const expiresAt = mode === "EX" && duration ? Date.now() + duration * 1e3 : void 0;
-    this.store.set(key, { value, expiresAt });
-    return "OK";
-  }
-  // Atomic Set-if-Not-Exists for distributed seat locking (idempotent for same owner)
-  async setnx(key, value, durationSeconds = 300) {
-    const existing = await this.get(key);
-    if (existing !== null && existing !== value) {
-      return false;
-    }
-    const expiresAt = Date.now() + durationSeconds * 1e3;
-    this.store.set(key, { value, expiresAt });
-    return true;
-  }
-  async del(key) {
-    const deleted = this.store.delete(key);
-    return deleted ? 1 : 0;
-  }
-  async exists(key) {
-    const val = await this.get(key);
-    return val !== null ? 1 : 0;
-  }
-  async flushall() {
-    this.store.clear();
-    return "OK";
-  }
-  async keys(pattern) {
-    const now = Date.now();
-    const result = [];
-    const regex = new RegExp(`^${pattern.replace(/\*/g, ".*")}$`);
-    for (const [k, v] of this.store.entries()) {
-      if (v.expiresAt && now > v.expiresAt) {
-        this.store.delete(k);
-        continue;
-      }
-      if (regex.test(k)) {
-        result.push(k);
-      }
-    }
-    return result;
-  }
-  async isHealthy() {
-    return true;
-  }
-};
-var FailingClosedProductionRedisClient = class {
-  constructor(reason = "Production requires a live, shared Redis cluster (REDIS_URL). In-memory fallback is strictly blocked.") {
-    this.reason = reason;
-  }
-  async get() {
-    return null;
-  }
-  async set() {
-    throw new Error(`[Redis:ProductionFailClosed] ${this.reason}`);
-  }
-  async setnx() {
-    logger.error(`[Redis:ProductionFailClosed] Seat lock blocked: ${this.reason}`);
-    throw new Error(`[Redis:ProductionFailClosed] Seat lock unavailable: ${this.reason}`);
-  }
-  async del() {
-    return 0;
-  }
-  async exists() {
-    return 0;
-  }
-  async flushall() {
-    return "OK";
-  }
-  async keys() {
-    return [];
-  }
-  async isHealthy() {
-    return false;
-  }
-};
-function initializeRedisClient() {
-  const isProd = process.env.NODE_ENV === "production";
-  const redisUrl = process.env.REDIS_URL;
-  if (redisUrl && (isProd || !redisUrl.includes("localhost") && !redisUrl.includes("127.0.0.1"))) {
-    try {
-      logger.info(`[Redis] Connecting to live external Redis instance: ${redisUrl.replace(/\/\/[^@]+@/, "//***@")}`);
-      return new IORedisClientWrapper(redisUrl);
-    } catch (err) {
-      if (isProd) {
-        logger.error(`[Redis:Production] Failed to initialize live Redis: ${err.message}. Activating fail-closed protection.`);
-        return new FailingClosedProductionRedisClient(`Failed to initialize live Redis: ${err.message}`);
-      }
-    }
-  }
-  if (isProd) {
-    logger.error("[Redis:Production] No external REDIS_URL provided in production! Failing closed to prevent multi-instance race conditions.");
-    return new FailingClosedProductionRedisClient("Missing or invalid REDIS_URL in production mode.");
-  }
-  logger.info("[Redis:Dev] Initialized In-Memory Redis fallback for development and isolated unit testing.");
-  return new InMemoryRedisFallback();
-}
-var redis = initializeRedisClient();
-
-// server/modules/theatres/theatreLayout.service.ts
 init_logger();
 
 // server/modules/pos/adapters/generic.adapter.ts
@@ -7406,7 +7640,9 @@ function loadStore() {
         details: { screenName: "Audi 1", seatNumber: "E-12", reason: "Recliner mechanical repair" }
       }
     ],
-    supportTickets: []
+    supportTickets: [],
+    accessibilityRequests: [],
+    customerComplaints: []
   };
   saveStore(seed);
   return seed;
@@ -11140,8 +11376,8 @@ var BookingService = class _BookingService {
           await tx.booking.update({
             where: { id: bookingId },
             data: {
-              status: "EXPIRED_REFUND_PENDING",
-              notes: "Seats were booked by another customer after seat lock expired. Refund queued."
+              status: "CANCELLED",
+              posStatus: "EXPIRED_REFUND_PENDING"
             }
           }).catch(() => {
           });
@@ -11718,7 +11954,7 @@ router5.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req
     if (!targetShowId || !targetTheatreId) {
       const matchedShow = await prisma.show.findFirst({
         where: {
-          isActive: true,
+          status: "ACTIVE",
           ...movieTitle ? { movie: { title: { contains: movieTitle, mode: "insensitive" } } } : {}
         },
         include: { theatre: true }
@@ -13038,21 +13274,32 @@ var FraudTrustService = class {
    */
   async getReports(params) {
     let list = memoryStore.reports;
+    if (params.category && params.category !== "ALL") {
+      list = list.filter((r) => r.category.toUpperCase() === params.category.toUpperCase());
+    }
     if (params.status && params.status !== "ALL") {
       list = list.filter((r) => r.status.toUpperCase() === params.status.toUpperCase());
     }
     if (params.targetType && params.targetType !== "ALL") {
       list = list.filter((r) => r.targetType.toUpperCase() === params.targetType.toUpperCase());
     }
+    if (params.search && params.search.trim()) {
+      const q = params.search.trim().toLowerCase();
+      list = list.filter(
+        (r) => r.targetTitle.toLowerCase().includes(q) || r.reason.toLowerCase().includes(q) || r.reporterEmail.toLowerCase().includes(q)
+      );
+    }
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
     const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
     const startIndex = (page - 1) * limit;
     return {
       reports: list.slice(startIndex, startIndex + limit),
       total,
       page,
-      limit
+      limit,
+      totalPages
     };
   }
   /**
@@ -13478,13 +13725,14 @@ var FraudTrustService = class {
    * Ticket & QR Security Hook
    */
   async recordTicketScanAnomaly(payload) {
-    const rule = payload.scanType === "DUPLICATE" ? "DUPLICATE_TICKET_SCAN" : payload.scanType === "CANCELLED" ? "CANCELLED_TICKET_SCAN" : "INVALID_TICKET_TOKEN";
-    const severity = payload.scanType === "DUPLICATE" ? "HIGH" : payload.scanType === "CANCELLED" ? "MEDIUM" : "LOW";
-    const riskScore = payload.scanType === "DUPLICATE" ? 82 : payload.scanType === "CANCELLED" ? 48 : 35;
+    const rule = payload.scanType === "DUPLICATE" ? "DUPLICATE_TICKET_SCAN" : payload.scanType === "CANCELLED" ? "CANCELLED_TICKET_SCAN" : payload.scanType === "REFUNDED" ? "REFUNDED_TICKET_SCAN" : "INVALID_TICKET_TOKEN";
+    const severity = payload.scanType === "DUPLICATE" ? "HIGH" : payload.scanType === "CANCELLED" || payload.scanType === "REFUNDED" ? "MEDIUM" : "LOW";
+    const riskScore = payload.scanType === "DUPLICATE" ? 82 : payload.scanType === "CANCELLED" || payload.scanType === "REFUNDED" ? 48 : 35;
+    const scanLabel = payload.scanType === "DUPLICATE" ? "Duplicate Scan Attempt" : payload.scanType === "REFUNDED" ? "Refunded Ticket Scan" : payload.scanType === "CANCELLED" ? "Cancelled Ticket Scan" : "Invalid Ticket Scan";
     return this.recordAlert({
       category: "TICKET",
       severity,
-      title: `${payload.scanType === "DUPLICATE" ? "Duplicate Scan Attempt" : "Cancelled Ticket Scan"}: ${payload.ticketCode}`,
+      title: `${scanLabel}: ${payload.ticketCode}`,
       description: `Ticket ${payload.ticketCode} was presented at terminal '${payload.operator}' with status ${payload.scanType}. Admission denied.`,
       detectionRule: rule,
       relatedEntityType: "TICKET",
@@ -13495,6 +13743,7 @@ var FraudTrustService = class {
       evidenceData: {
         ticketCode: payload.ticketCode,
         bookingNumber: payload.bookingNumber,
+        venueName: payload.venueName,
         operator: payload.operator,
         scanType: payload.scanType,
         previousScannedAt: payload.previousScannedAt
@@ -13784,7 +14033,7 @@ router7.post("/razorpay/webhook", async (req, res) => {
       if (bookingId) {
         await prisma.booking.updateMany({
           where: { id: bookingId, status: "PENDING" },
-          data: { status: "FAILED" }
+          data: { status: "CANCELLED", posStatus: "PAYMENT_FAILED" }
         }).catch(() => {
         });
       }
@@ -15776,7 +16025,7 @@ function readProposalsStore() {
       return JSON.parse(raw);
     }
   } catch (e) {
-    logger.warn({ error: e }, "Failed to read event proposals file");
+    logger.warn("Failed to read event proposals file", { error: e });
   }
   return [];
 }
@@ -15784,7 +16033,7 @@ function writeProposalsStore(proposals) {
   try {
     fs8.writeFileSync(PROPOSALS_FILE_PATH, JSON.stringify(proposals, null, 2), "utf-8");
   } catch (e) {
-    logger.error({ error: e }, "Failed to write event proposals file");
+    logger.error("Failed to write event proposals file", { error: e });
   }
 }
 router9.get("/proposals", verifyAdminAccess3, async (req, res, next) => {
@@ -19305,7 +19554,7 @@ init_database();
 init_logger();
 import { Router as Router15 } from "express";
 var router14 = Router15();
-router14.all("/verify", async (req, res, next) => {
+var handleVerifyTicket = async (req, res, next) => {
   try {
     const token = req.query.token || req.body?.token;
     const doCheckIn = req.query.checkIn === "true" || req.body?.checkIn === true;
@@ -19556,11 +19805,9 @@ router14.all("/verify", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});
-router14.all("/validate", async (req, res, next) => {
-  req.url = "/verify";
-  return router14.handle(req, res, next);
-});
+};
+router14.all("/verify", handleVerifyTicket);
+router14.all("/validate", handleVerifyTicket);
 var ticket_routes_default = router14;
 
 // server/modules/notifications/notification.routes.ts
@@ -19976,20 +20223,21 @@ var ReminderService = class {
     this.writeStore(store);
     try {
       const current = await prisma.appSettings.findUnique({ where: { id: "global_default" } });
-      const currentControls = current?.serviceControls || {};
+      const currentControls = current?.serviceControls && typeof current.serviceControls === "object" && !Array.isArray(current.serviceControls) ? current.serviceControls : {};
+      const serializedReminderSettings = JSON.parse(JSON.stringify(merged));
       await prisma.appSettings.upsert({
         where: { id: "global_default" },
         update: {
           serviceControls: {
             ...currentControls,
-            reminderSettings: merged
+            reminderSettings: serializedReminderSettings
           },
           updatedBy,
           updatedAt: /* @__PURE__ */ new Date()
         },
         create: {
           id: "global_default",
-          serviceControls: { reminderSettings: merged },
+          serviceControls: { reminderSettings: serializedReminderSettings },
           updatedBy
         }
       });
@@ -22622,7 +22870,7 @@ fraudTrustRouter.post("/alerts/:id/restrict", verifyFraudTrustAccess, async (req
       email: req.user?.email,
       role: req.user?.role
     };
-    const updated = await fraudTrustService.restrictEntity(req.params.id, restrict, reason, actor);
+    const updated = await fraudTrustService.restrictEntity(req.params.id, restrict, actor, reason);
     return res.json({
       success: true,
       message: restrict ? "Entity has been restricted." : "Entity restriction lifted.",
@@ -26055,22 +26303,30 @@ async function checkGlobalSubwebsiteMiddleware(req, res, next) {
 function createApp() {
   assertProductionReadiness();
   const app = express();
+  app.set("trust proxy", 1);
   app.use(requestIdMiddleware);
   const allowedOrigins = [
     "https://cinevenue.com",
+    "https://www.cinevenue.com",
+    "https://staging.cinevenue.com",
     "http://localhost:3000",
     "http://localhost:5173",
     "capacitor://localhost",
     "https://localhost",
-    "http://localhost"
+    "http://localhost",
+    ...env.FRONTEND_URL ? [env.FRONTEND_URL.replace(/\/+$/, "")] : [],
+    ...process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : [],
+    ...process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []
   ];
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
         if (env.CORS_ORIGIN === "*" && process.env.NODE_ENV !== "production") return callback(null, true);
-        const configured = (env.CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
-        if (configured.includes(origin) || allowedOrigins.includes(origin) || origin.startsWith("capacitor://") || origin.startsWith("http://localhost") || origin.startsWith("https://localhost")) {
+        const configured = (env.CORS_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter((s) => s && s !== "*");
+        const normalizedOrigin = origin.replace(/\/+$/, "");
+        const isOfficialVercelPreview = Boolean(process.env.VERCEL) && /^https:\/\/cinevenue[a-z0-9-]*\.vercel\.app$/i.test(normalizedOrigin);
+        if (configured.includes(normalizedOrigin) || allowedOrigins.includes(normalizedOrigin) || isOfficialVercelPreview || normalizedOrigin.startsWith("capacitor://") || normalizedOrigin.startsWith("http://localhost") || normalizedOrigin.startsWith("https://localhost")) {
           return callback(null, true);
         }
         logger.warn(`[CORS] Blocked access from untrusted origin: ${origin}`);
@@ -26231,11 +26487,25 @@ function persistServerlessState(enabled, message) {
 }
 syncServerlessStateFromDisk();
 var expressApp = null;
+var expressInitDiagnostic = null;
+function summarizeInitError(err) {
+  const raw = String(err?.message || err || "");
+  const missingKeys = [];
+  for (const key of ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"]) {
+    if (raw.includes(key)) missingKeys.push(key);
+  }
+  if (missingKeys.length > 0) {
+    return `Server configuration incomplete (${missingKeys.join(", ")})`;
+  }
+  return "Server application initialization failed. Please try again later.";
+}
 function getExpressApp() {
   if (!expressApp) {
     try {
       expressApp = createApp();
+      expressInitDiagnostic = null;
     } catch (err) {
+      expressInitDiagnostic = summarizeInitError(err);
       console.error("[Vercel Gateway] Express initialization error:", err);
     }
   }
@@ -27224,9 +27494,12 @@ async function handler(req, res) {
   try {
     const app = getExpressApp();
     if (!app) {
-      return res.status(500).json({
+      return res.status(503).json({
         success: false,
-        error: { code: "EXPRESS_INIT_FAILED", message: "Failed to initialize server application" }
+        error: {
+          code: "EXPRESS_INIT_FAILED",
+          message: expressInitDiagnostic || "Server application initialization failed. Please verify backend configuration."
+        }
       });
     }
     return new Promise((resolve, reject) => {
