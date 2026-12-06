@@ -79,6 +79,7 @@ import { parseAndValidateYouTubeUrl } from "../utils/youtube";
 import { formatRating, parseRatingNumber } from "../utils/ratingFormatter";
 import { Server, Cpu, Cloud, UploadCloud } from "lucide-react";
 import ThemeToggle from "../components/ThemeToggle";
+import PartnerApplicationsModule from "../components/admin/partners/PartnerApplicationsModule";
 import { globalSyncClient, BannerRecord, CouponRecord, ReviewRecord, SupportTicketRecord } from "../services/globalSyncClient";
 
 export default function AdminLayout() {
@@ -245,6 +246,7 @@ export default function AdminLayout() {
       items: [
         { id: "employees", label: "Staff & Employee Access", icon: UserCheck },
         { id: "admins", label: "Admin Management", icon: ShieldAlert },
+        { id: "partners", label: "Partner Applications", icon: Landmark },
         { id: "owners", label: "Theatre Owners", icon: Users },
         { id: "users", label: "Platform Users", icon: Users }
       ]
@@ -1789,6 +1791,11 @@ export default function AdminLayout() {
                   </p>
                 </div>
               )
+            )}
+
+            {/* 2B. UNIFIED PARTNER ECOSYSTEM APPLICATIONS */}
+            {activeTab === "partners" && (
+              <PartnerApplicationsModule />
             )}
 
             {/* 3. THEATRE OWNER MANAGEMENT */}

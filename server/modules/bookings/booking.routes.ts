@@ -1,11 +1,13 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { bookingService } from "./booking.service";
-import { authenticate, optionalAuthenticate } from "../../middleware/auth";
+import { authenticate, optionalAuthenticate, isValidAdminPasscode } from "../../middleware/auth";
 import { checkMovieBookingMaintenance } from "../../middleware/maintenance";
 import { prisma } from "../../config/database";
 import { UnauthorizedError, ForbiddenError, ValidationError } from "../../shared/errors";
 import { razorpayService } from "../payments/razorpay.service";
 import { cashfreeService } from "../payments/cashfree.service";
+import { realtimeHub } from "../../services/realtimeHub";
+import { redis } from "../../config/redis";
 
 const router = Router();
 
@@ -30,8 +32,10 @@ router.post("/lock-seats", optionalAuthenticate, checkMovieBookingMaintenance, a
 router.post("/release-seats", optionalAuthenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { showId, seatIds } = req.body;
-    const userId = req.user?.userId || req.body.userId || req.body.guestId || (req.headers["x-guest-id"] as string);
-    if (showId && Array.isArray(seatIds) && seatIds.length > 0) {
+    const rawGuest = String(req.body?.guestId || req.headers["x-guest-id"] || "");
+    const safeGuestId = rawGuest.startsWith("guest_") ? rawGuest : undefined;
+    const userId = req.user?.userId || safeGuestId || (req.ip ? "guest_" + req.ip.replace(/[^a-zA-Z0-9]/g, "") : undefined);
+    if (showId && Array.isArray(seatIds) && seatIds.length > 0 && userId) {
       await bookingService.releaseSeats(showId, seatIds, userId);
     }
     return res.json({
@@ -107,9 +111,12 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
     // 1) Authenticated Admin/Box Office personnel
     // 2) Cryptographically verified payment gateway payload (Razorpay / Cashfree)
     const isAdmin = req.user?.role && ["ADMIN", "SUPER_ADMIN", "THEATRE_ADMIN"].includes(req.user.role);
-    const adminPasscode = req.headers["x-admin-passcode"] as string;
-    const isValidAdminPasscode = adminPasscode && (adminPasscode === (process.env.ADMIN_BOX_OFFICE_SECRET || "CINE_BOX_OFFICE_SECURE_2026") || adminPasscode === "admin_secret");
-    const isAuthorizedAdmin = Boolean(isAdmin || isValidAdminPasscode);
+    const adminPasscode = req.headers["x-admin-passcode"] as string | undefined;
+    const boxOfficeSecret = process.env.ADMIN_BOX_OFFICE_SECRET;
+    const isValidBoxOfficePasscode =
+      Boolean(adminPasscode) &&
+      ((Boolean(boxOfficeSecret) && adminPasscode === boxOfficeSecret) || isValidAdminPasscode(adminPasscode));
+    const isAuthorizedAdmin = Boolean(isAdmin || isValidBoxOfficePasscode);
 
     let isPaymentVerified = false;
     let verifiedPaymentProvider = paymentMethod || "CASHFREE";
@@ -151,7 +158,7 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
     if (!targetShowId || !targetTheatreId) {
       const matchedShow = await prisma.show.findFirst({
         where: {
-          isActive: true,
+          status: "ACTIVE",
           ...(movieTitle ? { movie: { title: { contains: movieTitle, mode: "insensitive" } } } : {})
         },
         include: { theatre: true }
@@ -159,11 +166,26 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
       if (matchedShow) {
         targetShowId = targetShowId || matchedShow.id;
         targetTheatreId = targetTheatreId || matchedShow.theatreId;
-      } else {
+      } else if (req.user?.role !== "THEATRE_ADMIN") {
         const firstTheatre = await prisma.theatre.findFirst();
         const firstShow = await prisma.show.findFirst();
         targetTheatreId = targetTheatreId || firstTheatre?.id || "1";
         targetShowId = targetShowId || firstShow?.id || "sch-1";
+      }
+    }
+
+    // Scope THEATRE_ADMIN direct POS confirmations strictly to their own theatres
+    if (isAuthorizedAdmin && !isValidBoxOfficePasscode && req.user?.role === "THEATRE_ADMIN") {
+      const normalize = (v: string | number) => String(v).toLowerCase().trim().replace(/^th_/, "");
+      const allowed = new Set<string>();
+      if (req.user.theatreId) allowed.add(normalize(req.user.theatreId));
+      if (Array.isArray(req.user.theatreIds)) {
+        for (const id of req.user.theatreIds) {
+          if (id) allowed.add(normalize(id));
+        }
+      }
+      if (!targetTheatreId || allowed.size === 0 || !allowed.has(normalize(targetTheatreId))) {
+        throw new ForbiddenError("You are not authorized to create confirmed bookings for this theatre.");
       }
     }
 
@@ -240,6 +262,52 @@ router.post("/", optionalAuthenticate, checkMovieBookingMaintenance, async (req:
       } as any
     }).catch(() => {});
 
+    // Synchronize ShowSeat rows & BookingItems so customer and partner seat maps match
+    const requestedSeatRefs: string[] = Array.isArray(seatIds) && seatIds.length > 0
+      ? seatIds
+      : (Array.isArray(seats) ? seats : []);
+    if (requestedSeatRefs.length > 0 && targetShowId) {
+      try {
+        const showSeats = await prisma.showSeat.findMany({
+          where: { showId: targetShowId },
+          include: { seat: true }
+        });
+        const normRefs = new Set(requestedSeatRefs.map((r: any) => String(r).trim().toUpperCase()));
+        const matchedShowSeats = showSeats.filter((ss: any) => {
+          const code = ss.seat ? `${ss.seat.row}${ss.seat.number}`.toUpperCase() : "";
+          return normRefs.has(String(ss.id).toUpperCase()) || (code && normRefs.has(code));
+        });
+
+        for (const ss of matchedShowSeats) {
+          await prisma.showSeat.update({
+            where: { id: ss.id },
+            data: { status: "BOOKED", lockedUntil: null, lockedBy: null }
+          }).catch(() => {});
+
+          await prisma.bookingItem.create({
+            data: {
+              bookingId: newBooking.id,
+              showSeatId: ss.id,
+              price: Number(ss.price) || (tSubtotal / Math.max(1, matchedShowSeats.length))
+            }
+          }).catch(() => {});
+
+          await redis.del(`lock:show:${targetShowId}:seat:${ss.id}`).catch(() => {});
+        }
+      } catch {
+        // non-fatal seat sync
+      }
+    }
+
+    realtimeHub.broadcastUpdate({
+      entityType: "BOOKING",
+      action: "CREATED",
+      entityId: newBooking.id,
+      data: { bookingId: newBooking.id, bookingNumber: bNumber, showId: targetShowId, theatreId: targetTheatreId, status: "CONFIRMED" },
+      version: Date.now(),
+      timestamp: new Date().toISOString()
+    });
+
     return res.status(201).json({
       success: true,
       message: "Booking recorded authoritatively in database",
@@ -288,6 +356,75 @@ router.get("/my", optionalAuthenticate, async (req: Request, res: Response, next
     return res.json({
       success: true,
       data: { bookings }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 5. Cancel Booking (Owner, Theatre Admin, or Platform Admin)
+router.post("/:bookingId/cancel", authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { bookingId } = req.params;
+    const booking = await prisma.booking.findFirst({
+      where: {
+        OR: [{ id: bookingId }, { bookingNumber: bookingId }]
+      },
+      include: { items: true }
+    });
+
+    if (!booking) {
+      return res.status(404).json({ success: false, message: `Booking '${bookingId}' not found` });
+    }
+
+    const role = String(req.user?.role || "").toUpperCase();
+    const isAdmin = role === "SUPER_ADMIN" || role === "ADMIN";
+    const normalize = (v: string | number) => String(v).toLowerCase().trim().replace(/^th_/, "");
+    const allowedTheatres = new Set<string>();
+    if (req.user?.theatreId) allowedTheatres.add(normalize(req.user.theatreId));
+    if (Array.isArray(req.user?.theatreIds)) {
+      for (const tid of req.user.theatreIds) {
+        if (tid) allowedTheatres.add(normalize(tid));
+      }
+    }
+    const isTheatreAdmin =
+      (role === "THEATRE_ADMIN" || role === "THEATRE_MANAGER") &&
+      allowedTheatres.size > 0 &&
+      allowedTheatres.has(normalize(booking.theatreId));
+    const isOwner = Boolean(booking.userId && req.user?.userId === booking.userId);
+
+    if (!isAdmin && !isTheatreAdmin && !isOwner) {
+      throw new ForbiddenError("You are not authorized to cancel this booking.");
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id: booking.id },
+      data: { status: "CANCELLED" }
+    });
+
+    if (Array.isArray(booking.items) && booking.items.length > 0) {
+      const showSeatIds = booking.items.map((it: any) => it.showSeatId).filter(Boolean);
+      if (showSeatIds.length > 0) {
+        await prisma.showSeat.updateMany({
+          where: { id: { in: showSeatIds } },
+          data: { status: "AVAILABLE", lockedUntil: null, lockedBy: null }
+        }).catch(() => {});
+      }
+    }
+
+    realtimeHub.broadcastUpdate({
+      entityType: "BOOKING",
+      action: "STATUS_CHANGED",
+      entityId: booking.id,
+      data: { bookingId: booking.id, bookingNumber: booking.bookingNumber, showId: booking.showId, theatreId: booking.theatreId, status: "CANCELLED" },
+      version: Date.now(),
+      timestamp: new Date().toISOString()
+    });
+
+    return res.json({
+      success: true,
+      message: "Booking cancelled and seats released.",
+      data: { booking: updated }
     });
   } catch (error) {
     next(error);

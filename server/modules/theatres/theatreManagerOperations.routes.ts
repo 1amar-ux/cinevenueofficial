@@ -23,9 +23,15 @@ theatreManagerOperationsRouter.use((req: Request, res: Response, next: NextFunct
 theatreManagerOperationsRouter.param("theatreId", (req: Request, res: Response, next: NextFunction, theatreId: string) => {
   if (req.user && req.user.role !== "SUPER_ADMIN" && req.user.role !== "ADMIN") {
     const normalize = (val: string | number) => String(val).toLowerCase().trim().replace(/^th_/, "");
-    const userTheatre = req.user.theatreId ? normalize(req.user.theatreId) : undefined;
+    const allowedTheatres = new Set<string>();
+    if (req.user.theatreId) allowedTheatres.add(normalize(req.user.theatreId));
+    if (Array.isArray(req.user.theatreIds)) {
+      for (const tid of req.user.theatreIds) {
+        if (tid) allowedTheatres.add(normalize(tid));
+      }
+    }
     const targetTheatre = normalize(theatreId);
-    if (!userTheatre || userTheatre !== targetTheatre) {
+    if (allowedTheatres.size === 0 || !allowedTheatres.has(targetTheatre)) {
       return res.status(403).json({
         success: false,
         error: `Access denied. You are only authorized to manage theatre '${req.user.theatreId || "None"}', not venue '${theatreId}'.`
@@ -342,7 +348,9 @@ function loadStore(): TheatreOperationsData {
         details: { screenName: "Audi 1", seatNumber: "E-12", reason: "Recliner mechanical repair" }
       }
     ],
-    supportTickets: []
+    supportTickets: [],
+    accessibilityRequests: [],
+    customerComplaints: []
   };
 
   saveStore(seed);

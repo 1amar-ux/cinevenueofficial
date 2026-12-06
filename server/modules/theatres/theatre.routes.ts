@@ -4,6 +4,7 @@ import { NotFoundError } from "../../shared/errors";
 import { authenticate } from "../../middleware/auth";
 import { authorize, authorizeTheatre, preventManagerFinancials } from "../../middleware/authorize";
 import { theatreLayoutService } from "./theatreLayout.service";
+import { realtimeHub } from "../../services/realtimeHub";
 
 const router = Router();
 
@@ -189,6 +190,93 @@ router.get("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPE
   }
 });
 
+// 4B-2. Save / Update Screen Seat Layout & Pricing
+router.put("/:theatreId/screens/:screenId/layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId, screenId } = req.params;
+    const result = await theatreLayoutService.saveScreenSeatLayout(theatreId, screenId, req.body);
+    realtimeHub.broadcastUpdate({
+      entityType: "SCREEN_LAYOUT",
+      action: "UPDATED",
+      entityId: screenId,
+      data: { theatreId, screenId, updatedSeats: result.updatedSeats },
+      version: Date.now(),
+      timestamp: new Date().toISOString()
+    });
+    return res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4B-3. Update Screen Metadata
+router.put("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { screenId } = req.params;
+    const { name, capacity, status } = req.body;
+    const screen = await prisma.screen.update({
+      where: { id: screenId },
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(capacity !== undefined ? { capacity: Number(capacity) } : {}),
+        ...(status !== undefined ? { status } : {})
+      }
+    });
+    return res.json({ success: true, data: { screen } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4B-4. Delete / Deactivate Screen
+router.delete("/:theatreId/screens/:screenId", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { screenId } = req.params;
+    await prisma.screen.delete({ where: { id: screenId } }).catch(async () => {
+      await prisma.screen.update({ where: { id: screenId }, data: { status: "INACTIVE" } });
+    });
+    return res.json({ success: true, message: "Screen removed successfully" });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4B-5. Block / Release Specific Seat on Screen
+router.post("/:theatreId/screens/:screenId/seats/:seatCode/block", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { screenId, seatCode } = req.params;
+    const match = String(seatCode).trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
+    if (match) {
+      await prisma.seat.updateMany({
+        where: { screenId, row: match[1], number: match[2] },
+        data: { status: "BLOCKED" }
+      });
+    }
+    return res.json({ success: true, message: `Seat ${seatCode} blocked` });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:theatreId/screens/:screenId/seats/:seatCode/release", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { screenId, seatCode } = req.params;
+    const match = String(seatCode).trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
+    if (match) {
+      await prisma.seat.updateMany({
+        where: { screenId, row: match[1], number: match[2] },
+        data: { status: "AVAILABLE" }
+      });
+    }
+    return res.json({ success: true, message: `Seat ${seatCode} released` });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // 4C. Synchronize / Import Seat Layout from POS
 router.post("/:theatreId/screens/:screenId/sync-layout", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -252,6 +340,146 @@ router.post("/:theatreId/shows/:showId/refresh-availability", authenticate, auth
   }
 });
 
+// 4G. Release Expired Seat Locks for Show
+router.post("/:theatreId/shows/:showId/release-expired-locks", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { showId } = req.params;
+    const released = await prisma.showSeat.updateMany({
+      where: {
+        showId,
+        status: "LOCKED",
+        lockedUntil: { lt: new Date() }
+      },
+      data: { status: "AVAILABLE", lockedUntil: null, lockedBy: null }
+    }).catch(() => ({ count: 0 }));
+    return res.json({
+      success: true,
+      message: "Expired seat locks released.",
+      data: { releasedCount: (released as any)?.count || 0 }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4H. List Theatre Bookings (Theatre Admin / Manager)
+router.get("/:theatreId/bookings", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId } = req.params;
+    const rawId = String(theatreId).trim();
+    const theatre = await prisma.theatre.findFirst({
+      where: {
+        OR: [{ id: rawId }, { id: `th_${rawId}` }, { id: rawId.replace(/^th_/, "") }]
+      }
+    });
+    const targetTheatreId = theatre?.id || rawId;
+
+    const bookings = await prisma.booking.findMany({
+      where: { theatreId: targetTheatreId },
+      include: {
+        user: { select: { id: true, name: true, email: true, mobile: true } },
+        show: { include: { movie: true, screen: true } },
+        items: { include: { showSeat: { include: { seat: true } } } },
+        payment: true,
+        ticket: true
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    });
+
+    return res.json({
+      success: true,
+      count: bookings.length,
+      data: { bookings }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4I. List Show-Specific Bookings (for Seat Layout & Gate Check-In)
+router.get("/:theatreId/shows/:showId/bookings", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { showId } = req.params;
+    const q = req.query.q ? String(req.query.q).trim().toLowerCase() : "";
+
+    const rawBookings = await prisma.booking.findMany({
+      where: { showId },
+      include: {
+        user: { select: { id: true, name: true, email: true, mobile: true } },
+        show: { include: { movie: true, screen: true } },
+        items: { include: { showSeat: { include: { seat: true } } } },
+        ticket: true
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    });
+
+    const formatted = rawBookings
+      .map((b: any) => {
+        const snapshot = (b.feeSnapshot && typeof b.feeSnapshot === "object") ? b.feeSnapshot : {};
+        const seatCodes = b.items?.length
+          ? b.items.map((it: any) => it.showSeat?.seat ? `${it.showSeat.seat.row}${it.showSeat.seat.number}` : "").filter(Boolean)
+          : (Array.isArray(snapshot.seats) ? snapshot.seats : []);
+        return {
+          id: b.id,
+          bookingNumber: b.bookingNumber,
+          customerName: b.user?.name || snapshot.userName || "Guest Patron",
+          customerPhone: b.user?.mobile || snapshot.mobileNumber || "",
+          customerEmail: b.user?.email || snapshot.userEmail || "",
+          seats: seatCodes,
+          totalAmount: Number(b.totalAmount || 0),
+          status: b.status,
+          checkedIn: Boolean(b.ticket?.isUsed),
+          qrToken: b.ticket?.qrToken,
+          createdAt: b.createdAt
+        };
+      })
+      .filter((b: any) => {
+        if (!q) return true;
+        return (
+          String(b.bookingNumber || "").toLowerCase().includes(q) ||
+          String(b.customerName || "").toLowerCase().includes(q) ||
+          String(b.customerPhone || "").toLowerCase().includes(q)
+        );
+      });
+
+    return res.json({
+      success: true,
+      count: formatted.length,
+      data: { bookings: formatted }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 4J. Check-In Show Booking at Theatre Gate
+router.post("/:theatreId/shows/:showId/bookings/:bookingId/check-in", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN", "THEATRE_MANAGER", "STAFF"), authorizeTheatre("theatreId"), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { bookingId } = req.params;
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        OR: [{ bookingId }, { id: bookingId }, { ticketCode: bookingId }]
+      }
+    });
+    if (!ticket) {
+      throw new NotFoundError("Ticket", bookingId);
+    }
+    const updated = await prisma.ticket.update({
+      where: { id: ticket.id },
+      data: { isUsed: true, usedAt: new Date() }
+    });
+    return res.json({
+      success: true,
+      message: "Booking checked in successfully.",
+      data: { ticket: updated }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // 5. Get Bank Accounts for Theatre (Authorized Owner only - Managers strictly forbidden)
 router.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -282,7 +510,27 @@ router.get("/:theatreId/bank-accounts", authenticate, authorize("SUPER_ADMIN", "
 
     return res.json({
       success: true,
-      data: { accounts }
+      data: { accounts, bankAccounts: accounts }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 5B. Get Settlements for Theatre (Authorized Owner / Platform Admin only)
+router.get("/:theatreId/settlements", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"), authorizeTheatre("theatreId"), preventManagerFinancials(), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { theatreId } = req.params;
+    const settlements = await prisma.settlement.findMany({
+      where: { theatreId },
+      orderBy: { createdAt: "desc" },
+      take: 100
+    }).catch(() => []);
+
+    return res.json({
+      success: true,
+      data: { settlements },
+      settlements
     });
   } catch (error) {
     next(error);

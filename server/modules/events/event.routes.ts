@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../../config/database";
 import { authenticate, optionalAuthenticate, isValidAdminPasscode } from "../../middleware/auth";
 import { authorize } from "../../middleware/authorize";
-import { NotFoundError, ValidationError, PaymentError, ConflictError } from "../../shared/errors";
+import { NotFoundError, ValidationError, PaymentError, ConflictError, ForbiddenError } from "../../shared/errors";
 import { sendEventPassEmail } from "../../services/emailService";
 import { razorpayService } from "../payments/razorpay.service";
 import { logger } from "../../shared/logger";
@@ -14,8 +14,27 @@ import { centralizedPricingService } from "../../services/pricing.service";
 
 const router = Router();
 
-// Helper for admin authorization
+// Strict Platform Admin access (for approving fees & platform-wide admin controls)
 const verifyAdminAccess = (req: Request, res: Response, next: NextFunction) => {
+  const passcode = req.headers["x-admin-passcode"] as string | undefined;
+  if (isValidAdminPasscode(passcode)) {
+    req.user = {
+      userId: "superadmin_direct",
+      email: process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com",
+      role: "SUPER_ADMIN",
+      name: "Super Admin"
+    };
+    return next();
+  }
+
+  return authenticate(req, res, (err) => {
+    if (err) return next(err);
+    return authorize("SUPER_ADMIN", "ADMIN")(req, res, next);
+  });
+};
+
+// Event Creator / Organizer access (scoped by organizerId on update/delete)
+const verifyEventCreatorAccess = (req: Request, res: Response, next: NextFunction) => {
   const passcode = req.headers["x-admin-passcode"] as string | undefined;
   if (isValidAdminPasscode(passcode)) {
     req.user = {
@@ -32,6 +51,14 @@ const verifyAdminAccess = (req: Request, res: Response, next: NextFunction) => {
     return authorize("SUPER_ADMIN", "ADMIN", "EVENT_ORGANIZER")(req, res, next);
   });
 };
+
+function assertEventOwnership(req: Request, event: any) {
+  const role = String(req.user?.role || "").toUpperCase();
+  if (role === "SUPER_ADMIN" || role === "ADMIN") return;
+  if (!event || !req.user?.userId || event.organizerId !== req.user.userId) {
+    throw new ForbiddenError("Access denied. You can only modify or delete events you created.");
+  }
+}
 
 // 0. Send Event Pass via Email (SMTP / Live Gateway)
 router.post("/send-pass-email", async (req: Request, res: Response, next: NextFunction) => {
@@ -89,16 +116,17 @@ router.post("/send-pass-email", async (req: Request, res: Response, next: NextFu
   }
 });
 
-// 1. List Public Events (with category, city, search, and optional pagination)
+// 1. List Public Events (with category, city, organizerId, search, and optional pagination)
 router.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { category, city, search, q, page, limit } = req.query;
+    const { category, city, organizerId, search, q, page, limit } = req.query;
 
     let events = await prisma.event.findMany({
       where: {
         status: "PUBLISHED",
         ...(category ? { category: String(category) } : {}),
-        ...(city ? { city: String(city) } : {})
+        ...(city ? { city: String(city) } : {}),
+        ...(organizerId ? { organizerId: String(organizerId) } : {})
       },
       include: {
         ticketTypes: true
@@ -1151,7 +1179,7 @@ router.get("/:id/fee-audit-logs", verifyAdminAccess, async (req: Request, res: R
 });
 
 // 10. Create Event (Organizer / Admin) with Convenience Fee Settings
-router.post("/", verifyAdminAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post("/", verifyEventCreatorAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
       title,
@@ -1173,8 +1201,9 @@ router.post("/", verifyAdminAccess, async (req: Request, res: Response, next: Ne
     } = req.body;
 
     const actorEmail = req.user?.email || req.user?.name || "Admin";
-    const initialStatus = convenienceFeeStatus || "PENDING";
-    const isInitiallyApproved = initialStatus === "APPROVED";
+    const isPlatformAdmin = req.user?.role === "SUPER_ADMIN" || req.user?.role === "ADMIN";
+    const initialStatus = isPlatformAdmin ? (convenienceFeeStatus || "PENDING") : "PENDING";
+    const isInitiallyApproved = isPlatformAdmin && initialStatus === "APPROVED";
 
     const event = await prisma.event.create({
       data: {
@@ -1243,14 +1272,17 @@ router.post("/", verifyAdminAccess, async (req: Request, res: Response, next: Ne
 });
 
 // 11. Admin/Organizer: Update Event
-router.put("/:id", verifyAdminAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.put("/:id", verifyEventCreatorAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const body = req.body || {};
 
     const existing = await fetchEventWithTicketTypes(id);
+    if (!existing) throw new NotFoundError("Event", id);
+    assertEventOwnership(req, existing);
     const prevStatus = (existing as any)?.convenienceFeeStatus || (existing as any)?.convenience_fee_status || "PENDING";
     const actorEmail = req.user?.email || req.user?.name || "Admin";
+    const isPlatformAdmin = req.user?.role === "SUPER_ADMIN" || req.user?.role === "ADMIN";
 
     const updateData: any = { ...body };
     if (body.date) updateData.date = new Date(body.date);
@@ -1269,12 +1301,16 @@ router.put("/:id", verifyAdminAccess, async (req: Request, res: Response, next: 
     if (body.convenienceFeeApplication !== undefined) {
       updateData.convenienceFeeApplication = String(body.convenienceFeeApplication).toUpperCase() === "PER_BOOKING" ? "PER_BOOKING" : "PER_TICKET";
     }
-    if (body.convenienceFeeStatus !== undefined) {
+    if (body.convenienceFeeStatus !== undefined && isPlatformAdmin) {
       updateData.convenienceFeeStatus = body.convenienceFeeStatus;
       if (body.convenienceFeeStatus === "APPROVED") {
         updateData.convenienceFeeApprovedBy = actorEmail;
         updateData.convenienceFeeApprovedAt = new Date();
       }
+    } else if (!isPlatformAdmin) {
+      delete updateData.convenienceFeeStatus;
+      delete updateData.convenienceFeeApprovedBy;
+      delete updateData.convenienceFeeApprovedAt;
     }
 
     delete updateData.ticketTypes;
@@ -1425,10 +1461,13 @@ router.post("/registrations/:registrationId/cancel", async (req: Request, res: R
   }
 });
 
-// 14. Delete Event (Admin only)
-router.delete("/:id", verifyAdminAccess, async (req: Request, res: Response, next: NextFunction) => {
+// 14. Delete Event (Admin or Owning Organizer)
+router.delete("/:id", verifyEventCreatorAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const existing = await fetchEventWithTicketTypes(id);
+    if (!existing) throw new NotFoundError("Event", id);
+    assertEventOwnership(req, existing);
     try {
       await prisma.event.delete({ where: { id } });
     } catch (dbErr) {
@@ -1459,7 +1498,7 @@ function readProposalsStore(): any[] {
       return JSON.parse(raw);
     }
   } catch (e) {
-    logger.warn({ error: e }, "Failed to read event proposals file");
+    logger.warn("Failed to read event proposals file", { error: e });
   }
   return [];
 }
@@ -1468,7 +1507,7 @@ function writeProposalsStore(proposals: any[]): void {
   try {
     fs.writeFileSync(PROPOSALS_FILE_PATH, JSON.stringify(proposals, null, 2), "utf-8");
   } catch (e) {
-    logger.error({ error: e }, "Failed to write event proposals file");
+    logger.error("Failed to write event proposals file", { error: e });
   }
 }
 

@@ -11,6 +11,8 @@ export interface AuthenticatedUserPayload {
   role: UserRoleType;
   name?: string;
   theatreId?: string;
+  theatreIds?: string[];
+  partnerId?: string;
   employeeId?: string;
 }
 

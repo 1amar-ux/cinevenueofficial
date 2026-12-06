@@ -430,13 +430,142 @@ export class TheatreLayoutService {
       return generated;
     }
 
-    // Build layout from existing database seats
-    const layout = generateAuditoriumLayout(screen.theatreId, screen.id, screen.name);
-    layout.posProvider = pos?.providerName || "CineVenue Native";
-    layout.posConnectionStatus = pos?.connectionStatus || "DISCONNECTED";
-    layout.lastSync = pos?.lastSync?.toISOString() || null;
-    layout.syncStatus = pos?.syncStatus || "IDLE";
+    // Reconstruct layout directly from persisted DB seats so custom rows, seat counts, prices & blocks survive reloads
+    const baseTemplate = generateAuditoriumLayout(screen.theatreId, screen.id, screen.name);
+    const rowsByLetter = new Map<string, SeatLayoutItem[]>();
+    for (const ds of dbSeats) {
+      const rowKey = String(ds.row || "A").toUpperCase();
+      if (!rowsByLetter.has(rowKey)) rowsByLetter.set(rowKey, []);
+      const numVal = parseInt(String(ds.number), 10) || 0;
+      const cat = (ds.category || "REGULAR") as SeatVisualCategory;
+      const isWc = cat === "WHEELCHAIR";
+      const isBroken = ds.status === "BLOCKED";
+      rowsByLetter.get(rowKey)!.push({
+        id: ds.id || `seat_${screen.id}_${rowKey}${ds.number}`,
+        row: rowKey,
+        number: String(ds.number),
+        seatCode: `${rowKey}${ds.number}`,
+        category: cat,
+        price: Number(ds.price) || 250,
+        colIndex: numVal,
+        isWheelchair: isWc,
+        isBlocked: isBroken,
+        status: isBroken ? "BLOCKED" : "AVAILABLE"
+      });
+    }
+
+    const sortedRowKeys = Array.from(rowsByLetter.keys()).sort((a, b) => a.localeCompare(b));
+    const reconstructedRows = sortedRowKeys.map((rowKey) => {
+      const seats = rowsByLetter.get(rowKey)!;
+      seats.sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0));
+      const primarySeat = seats.find((s) => s.category !== "WHEELCHAIR") || seats[0];
+      return {
+        row: rowKey,
+        category: primarySeat?.category || "REGULAR",
+        price: primarySeat?.price || 250,
+        seats
+      };
+    });
+
+    const layout: ScreenLayoutDefinition = {
+      screenId: screen.id,
+      theatreId: screen.theatreId,
+      screenName: screen.name,
+      screenType: baseTemplate.screenType,
+      capacity: dbSeats.length,
+      aisles: baseTemplate.aisles,
+      rows: reconstructedRows,
+      posProvider: pos?.providerName || "CineVenue Native",
+      posConnectionStatus: pos?.connectionStatus || "DISCONNECTED",
+      lastSync: pos?.lastSync?.toISOString() || null,
+      syncStatus: pos?.syncStatus || "IDLE"
+    };
     return layout;
+  }
+
+  /**
+   * 2A. Save / Persist Screen Seat Layout & Category Pricing
+   */
+  public async saveScreenSeatLayout(theatreId: string, screenId: string, layoutPayload: any) {
+    const screen = await prisma.screen.findUnique({ where: { id: screenId } });
+    if (!screen) {
+      throw new Error(`Screen '${screenId}' not found`);
+    }
+
+    const rows = Array.isArray(layoutPayload?.rows) ? layoutPayload.rows : [];
+    let updatedCount = 0;
+
+    for (const rowGroup of rows) {
+      const seats = Array.isArray(rowGroup?.seats) ? rowGroup.seats : [];
+      for (const st of seats) {
+        const row = String(st.row || rowGroup.row || "").trim();
+        const number = String(st.number || "").trim();
+        if (!row || !number) continue;
+
+        const rawCat = String(st.category || rowGroup.category || "REGULAR").toUpperCase();
+        const dbCategory =
+          rawCat === "WHEELCHAIR" || rawCat === "COMPANION"
+            ? "WHEELCHAIR"
+            : rawCat === "SOFA" || rawCat === "COUPLE"
+              ? "COUPLE"
+              : rawCat === "RECLINER"
+                ? "RECLINER"
+                : rawCat === "PREMIUM" || rawCat === "GOLD" || rawCat === "PLATINUM"
+                  ? "PREMIUM"
+                  : "REGULAR";
+
+        const price = Number(st.price ?? rowGroup.price) || 250;
+        const status = st.isBlocked || st.status === "BLOCKED" ? "BLOCKED" : "AVAILABLE";
+
+        await prisma.seat.upsert({
+          where: {
+            screenId_row_number: { screenId: screen.id, row, number }
+          },
+          update: {
+            category: dbCategory as any,
+            price,
+            status: status as any
+          },
+          create: {
+            screenId: screen.id,
+            row,
+            number,
+            category: dbCategory as any,
+            price,
+            status: status as any
+          }
+        }).catch(() => null);
+
+        updatedCount++;
+      }
+    }
+
+    // Propagate updated seat prices to active future shows on this screen
+    try {
+      const futureShows = await prisma.show.findMany({
+        where: { screenId: screen.id, status: "ACTIVE", startTime: { gte: new Date() } },
+        select: { id: true }
+      });
+      if (futureShows.length > 0) {
+        const screenSeats = await prisma.seat.findMany({ where: { screenId: screen.id } });
+        const showIds = futureShows.map(s => s.id);
+        for (const s of screenSeats) {
+          await prisma.showSeat.updateMany({
+            where: { showId: { in: showIds }, seatId: s.id, status: "AVAILABLE" },
+            data: { price: Number(s.price) }
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // non-fatal propagation
+    }
+
+    return {
+      screenId: screen.id,
+      theatreId: screen.theatreId,
+      updatedSeats: updatedCount,
+      message: "Screen seat layout and pricing persisted to Core database."
+    };
   }
 
   /**

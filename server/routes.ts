@@ -1,5 +1,6 @@
 import { Router } from "express";
 import authRoutes from "./modules/auth/auth.routes";
+import partnerRoutes from "./modules/partners/partner.routes";
 import movieRoutes from "./modules/movies/movie.routes";
 import theatreRoutes from "./modules/theatres/theatre.routes";
 import { theatreManagerOperationsRouter } from "./modules/theatres/theatreManagerOperations.routes";
@@ -81,6 +82,7 @@ router.get("/ready", async (req, res) => {
 // 2. DOMAIN MODULE ROUTERS (/api/v1)
 // ==========================================
 router.use("/auth", authRateLimiter, authRoutes);
+router.use("/partners", partnerRoutes);
 router.use("/movies", movieRoutes);
 router.use("/theatres", theatreManagerOperationsRouter);
 router.use("/theatres", theatreRoutes);

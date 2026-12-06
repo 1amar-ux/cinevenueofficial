@@ -55,11 +55,17 @@ export function authorizeTheatre(paramName: string = "theatreId") {
     }
 
     const normalize = (val: string | number) => String(val).toLowerCase().trim().replace(/^th_/, "");
-    const userTheatre = req.user.theatreId ? normalize(req.user.theatreId) : undefined;
+    const allowedTheatres = new Set<string>();
+    if (req.user.theatreId) allowedTheatres.add(normalize(req.user.theatreId));
+    if (Array.isArray(req.user.theatreIds)) {
+      for (const tid of req.user.theatreIds) {
+        if (tid) allowedTheatres.add(normalize(tid));
+      }
+    }
 
     for (const rawTarget of candidateTargets) {
       const targetTheatre = normalize(rawTarget);
-      if (!userTheatre || userTheatre !== targetTheatre) {
+      if (allowedTheatres.size === 0 || !allowedTheatres.has(targetTheatre)) {
         return next(
           new ForbiddenError(
             `Access denied. You are only authorized to manage theatre '${req.user.theatreId || "None"}', not venue '${rawTarget}'.`

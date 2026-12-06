@@ -76,7 +76,13 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   ]),
   User: new Set([
     'id', 'email', 'passwordHash', 'name', 'mobile', 'role', 'isActive', 'isVerified',
-    'profileImageUrl', 'dateOfBirth', 'lastLoginAt', 'createdAt', 'updatedAt'
+    'profileImageUrl', 'dateOfBirth', 'lastLoginAt', 'theatreId', 'partnerId', 'createdAt', 'updatedAt'
+  ]),
+  Partner: new Set([
+    'id', 'userId', 'businessName', 'ownerName', 'email', 'mobile', 'category', 'status',
+    'city', 'state', 'pinCode', 'gstNumber', 'panNumber', 'bankDetails', 'documents',
+    'theatreId', 'theatreIds', 'activeLocationId', 'rejectionReason', 'moreInfoRequiredText',
+    'approvedAt', 'appliedAt', 'createdAt', 'updatedAt'
   ]),
   AuthProvider: new Set([
     'id', 'userId', 'provider', 'providerAccountId', 'createdAt'
@@ -752,6 +758,7 @@ function createSupabaseTableProxy(tableName: string) {
 
 const TABLE_MAP: { [key: string]: string } = {
   user: "User",
+  partner: "Partner",
   movie: "Movie",
   theatre: "Theatre",
   screen: "Screen",

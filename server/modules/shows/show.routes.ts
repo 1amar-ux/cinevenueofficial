@@ -1,10 +1,32 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { prisma } from "../../config/database";
-import { NotFoundError } from "../../shared/errors";
+import { NotFoundError, ForbiddenError } from "../../shared/errors";
 import { authenticate } from "../../middleware/auth";
 import { authorize } from "../../middleware/authorize";
 
 const router = Router();
+
+function assertTheatreOwnership(req: Request, targetTheatreId: string | undefined) {
+  if (!req.user) {
+    throw new ForbiddenError("Authentication required.");
+  }
+  if (req.user.role === "SUPER_ADMIN" || req.user.role === "ADMIN") {
+    return;
+  }
+  const normalize = (v: string | number) => String(v).toLowerCase().trim().replace(/^th_/, "");
+  const allowed = new Set<string>();
+  if (req.user.theatreId) allowed.add(normalize(req.user.theatreId));
+  if (Array.isArray(req.user.theatreIds)) {
+    for (const id of req.user.theatreIds) {
+      if (id) allowed.add(normalize(id));
+    }
+  }
+  if (!targetTheatreId || allowed.size === 0 || !allowed.has(normalize(targetTheatreId))) {
+    throw new ForbiddenError(
+      `Access denied. You are not authorized to manage shows for theatre '${targetTheatreId || "unspecified"}'.`
+    );
+  }
+}
 
 // Helper to resolve Asia/Kolkata date boundaries
 function parseKolkataDateRange(dateStr?: string) {
@@ -371,9 +393,15 @@ router.post("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMIN"
     }
 
     if (!finalTheatreId) {
-      const firstTheatre = await prisma.theatre.findFirst();
-      if (firstTheatre) finalTheatreId = firstTheatre.id;
+      if (req.user?.role === "THEATRE_ADMIN") {
+        finalTheatreId = req.user.theatreId;
+      } else {
+        const firstTheatre = await prisma.theatre.findFirst();
+        if (firstTheatre) finalTheatreId = firstTheatre.id;
+      }
     }
+
+    assertTheatreOwnership(req, finalTheatreId);
 
     if (!finalScreenId && finalTheatreId) {
       const scr = await prisma.screen.findFirst({
@@ -447,6 +475,14 @@ router.put("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_ADMI
         }
       });
       if (existing) targetId = existing.id;
+    }
+
+    if (!existing) {
+      throw new NotFoundError("Show", id);
+    }
+    assertTheatreOwnership(req, existing.theatreId);
+    if (req.body.theatreId) {
+      assertTheatreOwnership(req, req.body.theatreId);
     }
 
     const updateData: any = {};
@@ -534,6 +570,11 @@ router.delete("/:id", authenticate, authorize("SUPER_ADMIN", "ADMIN", "THEATRE_A
       });
       if (existing) targetId = existing.id;
     }
+
+    if (!existing) {
+      throw new NotFoundError("Show", id);
+    }
+    assertTheatreOwnership(req, existing.theatreId);
 
     await prisma.show.update({
       where: { id: targetId },

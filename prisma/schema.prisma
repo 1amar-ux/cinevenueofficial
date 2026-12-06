@@ -98,6 +98,23 @@ enum RegistrationStatus {
   REJECTED
 }
 
+enum PartnerCategory {
+  THEATRE_PARTNER
+  EVENT_ORGANIZER
+  PRODUCTION_HOUSE
+  ENTERTAINMENT_PARTNER
+  EVENT_MANAGEMENT
+}
+
+enum PartnerApprovalStatus {
+  PENDING
+  UNDER_REVIEW
+  MORE_INFO_REQUIRED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
 // ==========================================
 // 2. USER & AUTHENTICATION MODELS
 // ==========================================
@@ -114,6 +131,8 @@ model User {
   profileImageUrl  String?
   dateOfBirth      DateTime?
   lastLoginAt      DateTime?
+  theatreId        String?
+  partnerId        String?
   
   refreshTokens    RefreshToken[]
   passwordResets   PasswordResetToken[]
@@ -124,6 +143,7 @@ model User {
   registrations    EventRegistration[]
   applications     JobApplication[]
   feedbacks        UserFeedback[]
+  partnerProfile   Partner?
   
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
@@ -1300,4 +1320,41 @@ model UserFeedback {
   @@index([bookingType])
   @@index([createdAt])
   @@map("user_feedbacks")
+}
+
+// ==========================================
+// 20. PARTNER ECOSYSTEM PORTAL APPLICATIONS
+// ==========================================
+
+model Partner {
+  id                   String                @id @default(cuid())
+  userId               String?               @unique
+  businessName         String
+  ownerName            String
+  email                String                @unique
+  mobile               String?               @unique
+  category             PartnerCategory       @default(THEATRE_PARTNER)
+  status               PartnerApprovalStatus @default(PENDING)
+  city                 String?
+  state                String?
+  pinCode              String?
+  gstNumber            String?
+  panNumber            String?
+  bankDetails          Json?
+  documents            Json?
+  theatreId            String?
+  theatreIds           String[]              @default([])
+  activeLocationId     String?
+  rejectionReason      String?
+  moreInfoRequiredText String?
+  approvedAt           DateTime?
+  appliedAt            DateTime              @default(now())
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  user                 User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([status])
+  @@index([mobile])
 }
