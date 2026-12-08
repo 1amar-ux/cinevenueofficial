@@ -196,7 +196,7 @@ export default function NowShowing({
         onClick={() => {
           navigate(`/movie/${encodeURIComponent(movie.id || movie.title)}`);
         }}
-        className="group flex flex-col cursor-pointer transition-all duration-300 hover:-translate-y-1 select-none bg-white dark:bg-[#161619] border border-gray-200 dark:border-white/[0.08] hover:border-gold/50 rounded-2xl sm:rounded-3xl overflow-hidden shadow-sm dark:shadow-lg dark:shadow-black/40"
+        className="group flex flex-col cursor-pointer motion-safe:transition-[border-color,box-shadow] duration-300 select-none bg-white dark:bg-[#161619] border border-gray-200 dark:border-white/[0.08] hover:border-gold/50 rounded-2xl sm:rounded-3xl overflow-hidden shadow-sm hover:shadow-md dark:shadow-lg dark:shadow-black/40 dark:hover:shadow-xl"
       >
         {/* District Movie Poster Container */}
         <div className="relative aspect-[3/4] sm:aspect-[2/3] w-full overflow-hidden bg-gray-100 dark:bg-[#101012]">
@@ -205,7 +205,7 @@ export default function NowShowing({
             alt={movie.title}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className="w-full h-full object-cover motion-safe:transition-transform duration-300 motion-safe:group-hover:scale-[1.04]"
           />
 
           {/* Rating Badge - Clickable for audience rating */}
@@ -270,7 +270,7 @@ export default function NowShowing({
         {/* Card Body with Title & Subtitle */}
         <div className="p-2.5 sm:p-3.5 flex flex-col justify-between flex-grow bg-white dark:bg-[#161619] gap-2">
           <div>
-            <h3 className="font-bold text-xs sm:text-sm text-gray-950 dark:text-white tracking-normal group-hover:text-gold transition-colors line-clamp-1 sm:line-clamp-2 leading-snug">
+            <h3 className="font-bold text-xs sm:text-sm text-gray-950 dark:text-white tracking-normal group-hover:text-gold dark:group-hover:text-gold motion-safe:transition-colors duration-300 line-clamp-1 sm:line-clamp-2 leading-snug">
               {movie.title}
             </h3>
             <p className="text-[11px] sm:text-xs text-gray-600 dark:text-white/60 font-medium mt-1 truncate">

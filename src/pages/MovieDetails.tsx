@@ -370,7 +370,7 @@ export default function MovieDetails() {
               <img
                 src={movie.poster || movie.img}
                 alt={movie.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                className="w-full h-full object-cover motion-safe:transition-transform duration-300 motion-safe:group-hover:scale-[1.04]"
               />
 
               {/* In Cinemas Tag at bottom */}
