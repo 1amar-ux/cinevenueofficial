@@ -38,3 +38,4 @@ android/app/src/main/res_backup/
 android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 ios/Flutter/
 ios/Runner/GeneratedPluginRegistrant.*
+.vercel
