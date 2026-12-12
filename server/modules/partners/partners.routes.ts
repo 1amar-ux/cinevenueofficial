@@ -116,7 +116,7 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
           });
         }
       } catch (err: any) {
-        return res.status(401).json({
+        return res.status(err?.statusCode || 401).json({
           success: false,
           message: err?.message || "Invalid Super Admin credentials."
         });

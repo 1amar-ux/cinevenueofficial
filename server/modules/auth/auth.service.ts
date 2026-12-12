@@ -1969,16 +1969,14 @@ export class AuthService {
     let emailLiveSent = false;
     let smsLiveSent = false;
 
-    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim().toLowerCase();
+    const configuredAdminInbox = (process.env.SUPER_ADMIN_OTP_EMAIL || process.env.EMAIL_USER || "").trim().toLowerCase();
     const rawEmailTarget = extra?.email?.includes("@")
       ? extra.email.trim().toLowerCase()
       : !isMobile && cleanIdentifier.includes("@")
       ? cleanIdentifier
       : "";
-    const emailTarget =
-      type === "SUPER_ADMIN_LOGIN" && configuredAdminInbox && rawEmailTarget.endsWith("@cinevenue.com")
-        ? configuredAdminInbox
-        : rawEmailTarget;
+    const emailTarget = type === "SUPER_ADMIN_LOGIN" ? configuredAdminInbox || rawEmailTarget : rawEmailTarget;
+    const deliveryMasked = type === "SUPER_ADMIN_LOGIN" && emailTarget ? maskEmail(emailTarget) : destinationMasked;
 
     if (emailTarget) {
       try {
@@ -2027,12 +2025,22 @@ export class AuthService {
 
     const liveSent = emailLiveSent || smsLiveSent;
 
+    // Admin login is email-only MFA. Do not issue a successful challenge when
+    // the configured provider did not accept the email; that falsely tells the
+    // administrator a code was sent and leaves no usable way to unlock the portal.
+    if (type === "SUPER_ADMIN_LOGIN" && !emailLiveSent) {
+      throw Object.assign(
+        new Error("We couldn't send the Admin OTP email. Please try again later or contact the system administrator."),
+        { statusCode: 503 }
+      );
+    }
+
     return {
       success: true,
       message: isMobile
         ? `A 4-digit verification code has been dispatched to your mobile number (${destinationMasked}).`
-        : `A 4-digit verification code has been dispatched to your email (${destinationMasked}).`,
-      destination: destinationMasked,
+        : `A 4-digit verification code has been dispatched to your email (${deliveryMasked}).`,
+      destination: deliveryMasked,
       channel: isMobile ? "SMS" : "EMAIL",
       expiresInSeconds: 600,
       liveSent,
@@ -2206,11 +2214,7 @@ export class AuthService {
       { expiresIn: "10m" }
     );
 
-    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
-    const deliveryTarget =
-      configuredAdminInbox && email.endsWith("@cinevenue.com")
-        ? maskEmail(configuredAdminInbox)
-        : otpRes.destination;
+    const deliveryTarget = otpRes.destination;
 
     return {
       requiresOtp: true,
@@ -2268,11 +2272,7 @@ export class AuthService {
       throw new UnauthorizedError("Invalid Super Admin OTP verification session.");
     }
     const otpRes = await this.sendOtp(decoded.email, "SUPER_ADMIN_LOGIN");
-    const configuredAdminInbox = (process.env.EMAIL_USER || "").trim();
-    const deliveryTarget =
-      configuredAdminInbox && String(decoded.email).endsWith("@cinevenue.com")
-        ? maskEmail(configuredAdminInbox)
-        : otpRes.destination;
+    const deliveryTarget = otpRes.destination;
 
     return {
       destination: deliveryTarget,

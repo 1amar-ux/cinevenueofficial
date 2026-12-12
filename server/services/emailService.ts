@@ -307,10 +307,10 @@ export async function sendPasswordResetOtpEmail(params: {
   to: string;
   otpCode: string;
   userName?: string;
-  purpose?: "SIGNUP" | "VERIFY_ACCOUNT" | "LOGIN" | "RESET_PASSWORD";
+  purpose?: "SIGNUP" | "VERIFY_ACCOUNT" | "LOGIN" | "RESET_PASSWORD" | "SUPER_ADMIN_LOGIN";
 }): Promise<{ success: boolean; message: string; liveSent: boolean }> {
   const { to, otpCode, userName = "Valued Customer", purpose = "RESET_PASSWORD" } = params;
-  const isSignupOrVerify = purpose === "SIGNUP" || purpose === "VERIFY_ACCOUNT" || purpose === "LOGIN";
+  const isSignupOrVerify = purpose === "SIGNUP" || purpose === "VERIFY_ACCOUNT" || purpose === "LOGIN" || purpose === "SUPER_ADMIN_LOGIN";
   const heading = isSignupOrVerify ? "Account Verification Code" : "Password Reset Code";
   const intro = isSignupOrVerify
     ? `Thank you for registering with CineVenue. Please enter the ${otpCode.length}-digit verification code below to verify your account:`
@@ -459,13 +459,12 @@ export async function sendPasswordResetOtpEmail(params: {
     }
   }
 
-  // 4. Fallback Log for local dev / resilience so users and testers can complete reset
-  logger.info(`[EmailService:FallbackLog] Password reset verification code for ${to}: ${otpCode}`);
-  console.log(`🔐 [CineVenue Security OTP Fallback] Verification code for ${to}: ${otpCode}`);
-
+  // Never write an OTP to logs. Production callers must be able to distinguish
+  // provider acceptance from a local fallback so the UI cannot claim delivery.
+  logger.warn(`[EmailService] No email provider accepted the verification code for ${to}.`);
   return {
-    success: true,
-    message: "A 6-digit verification code has been dispatched. Please check your inbox (and spam folder).",
+    success: false,
+    message: "Email delivery is unavailable. Please try again later or contact support.",
     liveSent: false
   };
 }
