@@ -37,13 +37,14 @@ export interface GenericTicketEmailParams {
 export function getMailTransporter(): Transporter | null {
   const fileSettings = (typeof readPersistedFileSettings === 'function' ? readPersistedFileSettings() : {}) || {};
   const emailCfg = fileSettings.emailConfig || {};
+  const inlineSmtp = parseInlineSmtpConfig(process.env.SMTP_URL || process.env.SMTP);
 
-  const host = process.env.SMTP_HOST || env.SMTP_HOST || emailCfg.smtpHost || emailCfg.host;
-  const port = Number(process.env.SMTP_PORT || env.SMTP_PORT || emailCfg.smtpPort || emailCfg.port) || 587;
-  const user = process.env.EMAIL_USER || env.EMAIL_USER || process.env.SMTP_USER || env.SMTP_USER || emailCfg.email || emailCfg.user || emailCfg.senderEmail;
-  const rawPass = process.env.EMAIL_PASS || env.EMAIL_PASS || process.env.SMTP_PASSWORD || env.SMTP_PASSWORD || process.env.SMTP_PASS || env.SMTP_PASS || emailCfg.pass || emailCfg.password || emailCfg.appPassword;
+  const host = process.env.SMTP_HOST || env.SMTP_HOST || emailCfg.smtpHost || emailCfg.host || inlineSmtp.host;
+  const port = Number(process.env.SMTP_PORT || env.SMTP_PORT || emailCfg.smtpPort || emailCfg.port || inlineSmtp.port) || 587;
+  const user = process.env.EMAIL_USER || env.EMAIL_USER || process.env.SMTP_USER || env.SMTP_USER || emailCfg.email || emailCfg.user || emailCfg.senderEmail || inlineSmtp.user;
+  const rawPass = process.env.EMAIL_PASS || env.EMAIL_PASS || process.env.SMTP_PASSWORD || env.SMTP_PASSWORD || process.env.SMTP_PASS || env.SMTP_PASS || emailCfg.pass || emailCfg.password || emailCfg.appPassword || inlineSmtp.pass;
   const pass = rawPass ? String(rawPass).trim().replace(/\s+/g, "") : "";
-  const secure = (process.env.SMTP_SECURE || env.SMTP_SECURE || String(emailCfg.secure)) === "true" || port === 465;
+  const secure = (process.env.SMTP_SECURE || env.SMTP_SECURE || String(emailCfg.secure || inlineSmtp.secure)) === "true" || port === 465;
 
   if (host && user && pass) {
     return nodemailer.createTransport({
@@ -76,6 +77,54 @@ export function getMailTransporter(): Transporter | null {
   }
 
   return null;
+}
+
+type InlineSmtpConfig = { host?: string; port?: number; secure?: boolean; user?: string; pass?: string };
+
+/** Supports a standard SMTP URL or JSON config stored in a single SMTP variable. */
+function parseInlineSmtpConfig(rawValue?: string): InlineSmtpConfig {
+  const raw = String(rawValue || "").trim();
+  if (!raw) return {};
+
+  if (/^smtps?:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw);
+      return {
+        host: url.hostname,
+        port: url.port ? Number(url.port) : url.protocol === "smtps:" ? 465 : 587,
+        secure: url.protocol === "smtps:" || url.port === "465",
+        user: decodeURIComponent(url.username),
+        pass: decodeURIComponent(url.password)
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  if (raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      const auth = parsed.auth || {};
+      return {
+        host: parsed.host || parsed.hostname,
+        port: parsed.port,
+        secure: parsed.secure,
+        user: parsed.user || parsed.username || auth.user || auth.username,
+        pass: parsed.pass || parsed.password || auth.pass || auth.password
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  // Allow SMTP to hold just the host when credentials are in separate vars.
+  return { host: raw };
+}
+
+function getConfiguredMailFromAddress(fallback: string) {
+  const explicitFrom = process.env.SMTP_FROM || env.SMTP_FROM || process.env.EMAIL_USER || env.EMAIL_USER || process.env.SMTP_USER || env.SMTP_USER;
+  if (explicitFrom) return explicitFrom;
+  return parseInlineSmtpConfig(process.env.SMTP_URL || process.env.SMTP).user || fallback;
 }
 
 /**
@@ -322,7 +371,7 @@ export async function sendPasswordResetOtpEmail(params: {
   }
 
   const transporter = getMailTransporter();
-  const fromAddress = process.env.SMTP_FROM || env.SMTP_FROM || process.env.EMAIL_USER || env.EMAIL_USER || "noreply@cinevenue.com";
+  const fromAddress = getConfiguredMailFromAddress("noreply@cinevenue.com");
   const fromHeader = `"CineVenue" <${fromAddress}>`;
 
   const subject = `🔐 CineVenue Verification Code: ${otpCode}`;
