@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { authService } from "../auth/auth.service";
+import { authService, isAdminOtpEnabled } from "../auth/auth.service";
 import { authRateLimiter } from "../../middleware/rateLimiter";
 import { prisma } from "../../config/database";
 import { env } from "../../config/env";
@@ -100,6 +100,18 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
       try {
         const saLogin: any = await authService.login({ identifier: configuredSuperAdminEmail, password });
         if (saLogin?.user && (saLogin.user.role === "SUPER_ADMIN" || saLogin.user.role === "ADMIN")) {
+          if (!isAdminOtpEnabled()) {
+            return res.json({
+              success: true,
+              role: "ADMIN",
+              status: "APPROVED",
+              identifier: saLogin.user.email,
+              user: saLogin.user,
+              token: saLogin.tokens.accessToken,
+              accessToken: saLogin.tokens.accessToken,
+              message: "Super Admin login successful."
+            });
+          }
           const mfa = await authService.issueAdminOtpChallenge(saLogin.user);
           return res.json({
             success: true,
@@ -167,6 +179,18 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
         const u = loginRes?.user;
         if (u) {
           if (u.role === "SUPER_ADMIN" || u.role === "ADMIN") {
+            if (!isAdminOtpEnabled()) {
+              return res.json({
+                success: true,
+                role: "ADMIN",
+                status: "APPROVED",
+                identifier: u.email,
+                user: u,
+                token: loginRes.tokens.accessToken,
+                accessToken: loginRes.tokens.accessToken,
+                message: "Admin login successful."
+              });
+            }
             const mfa = await authService.issueAdminOtpChallenge(u);
             return res.json({
               success: true,

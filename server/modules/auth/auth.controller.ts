@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { authService } from "./auth.service";
+import { authService, isAdminOtpEnabled } from "./auth.service";
 import { UnauthorizedError } from "../../shared/errors";
 import { auditEntryLogService } from "../../services/auditEntryLogService";
 import { env } from "../../config/env";
@@ -78,7 +78,9 @@ export class AuthController {
     try {
       const result = await authService.login({ ...req.body, identifier });
       const isAdminRole = result.user?.role === "SUPER_ADMIN" || result.user?.role === "ADMIN";
-      if (isAdminRole && req.body?.requireAdminOtp === true) {
+      // Admin OTP can be restored with ADMIN_OTP_ENABLED=true. Preserve the
+      // existing explicit MFA request behavior for this legacy auth route.
+      if (isAdminRole && isAdminOtpEnabled() && req.body?.requireAdminOtp === true) {
         const mfa = await authService.issueAdminOtpChallenge(result.user);
         auditEntryLogService.recordAuthEvent({
           activity: "SUPER_ADMIN_OTP_CHALLENGE",

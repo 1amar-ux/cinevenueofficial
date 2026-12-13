@@ -23,6 +23,7 @@ const envSchema = z.object({
   SUPER_ADMIN_PASSWORD_HASH: z.string().optional(),
   SUPER_ADMIN_EMAIL: z.string().optional().default("superadmin@cinevenue.com"),
   SUPER_ADMIN_OTP_EMAIL: z.string().email().optional(),
+  ADMIN_OTP_ENABLED: z.string().optional().default("false"),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CALLBACK_URL: z.string().optional(),

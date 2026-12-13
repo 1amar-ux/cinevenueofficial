@@ -10,6 +10,11 @@ import { redis } from "../../config/redis";
 import { logger } from "../../shared/logger";
 import { sendPasswordResetOtpEmail } from "../../services/emailService";
 
+/** Admin MFA is disabled by default; set ADMIN_OTP_ENABLED=true to restore it. */
+export function isAdminOtpEnabled(): boolean {
+  return (process.env.ADMIN_OTP_ENABLED || "false").trim().toLowerCase() !== "false";
+}
+
 function maskEmail(email: string): string {
   if (!email || !email.includes("@")) return email || "";
   const [local, domain] = email.split("@");
