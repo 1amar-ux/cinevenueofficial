@@ -1988,7 +1988,10 @@ export class AuthService {
             purpose: (type as any) || "VERIFY_ACCOUNT"
           }),
           new Promise<{ success: boolean; liveSent: boolean }>((resolve) =>
-            setTimeout(() => resolve({ success: false, liveSent: false }), 6500)
+            // The deployed API allows up to 30 seconds per request. Give the
+            // email providers enough time to complete before reporting a
+            // delivery failure; 6.5 seconds was too short for SMTP fallback.
+            setTimeout(() => resolve({ success: false, liveSent: false }), 25000)
           )
         ]);
         emailLiveSent = Boolean(mailRes?.liveSent);
