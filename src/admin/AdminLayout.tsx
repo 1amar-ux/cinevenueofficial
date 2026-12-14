@@ -58,6 +58,7 @@ import {
 } from "lucide-react";
 import { Movie, Theatre, Booking, MovieSchedule, TheatreAdmin, CastMember, CrewMember } from "../types";
 import AdminManagementPanel from "./admin-management/AdminManagementPanel";
+import PartnerManagementPanel from "./PartnerManagementPanel";
 import EventsAdminModule from "../components/admin/events/EventsAdminModule";
 import CentralizedConvenienceFeeAdmin from "../components/admin/finance/CentralizedConvenienceFeeAdmin";
 import UserFeedbackAdmin from "../components/admin/analytics/UserFeedbackAdmin";
@@ -247,6 +248,7 @@ export default function AdminLayout() {
         { id: "employees", label: "Staff & Employee Access", icon: UserCheck },
         { id: "admins", label: "Admin Management", icon: ShieldAlert },
         { id: "owners", label: "Theatre Owners", icon: Users },
+        { id: "partner_management", label: "Partner Management", icon: Users },
         { id: "users", label: "Platform Users", icon: Users }
       ]
     },
@@ -342,6 +344,8 @@ export default function AdminLayout() {
         return !!perms.MOVIES?.VIEW || !!perms.MARKETING?.VIEW || roleName === "MOVIE_MANAGER" || roleName === "MARKETING_PROMOTION";
       case "users":
         return roleName === "ADMIN";
+      case "partner_management":
+        return isSuperAdminSession || roleName === "ADMIN";
       case "support":
         return true;
       default:
@@ -1919,6 +1923,8 @@ export default function AdminLayout() {
                 </div>
               </div>
             )}
+
+            {activeTab === "partner_management" && <PartnerManagementPanel />}
 
             {/* 4. THEATRE APPROVAL & MANAGEMENT */}
             {activeTab === "theatres" && (

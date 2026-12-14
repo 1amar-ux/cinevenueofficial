@@ -124,6 +124,7 @@ model User {
   registrations    EventRegistration[]
   applications     JobApplication[]
   feedbacks        UserFeedback[]
+  partnerAccount   PartnerAccount?
   
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
@@ -131,6 +132,45 @@ model User {
   @@index([email])
   @@index([mobile])
   @@index([role])
+}
+
+model PartnerAccount {
+  id                 String   @id @default(cuid())
+  partnerId          String   @unique
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type               String
+  businessName       String
+  ownerName          String
+  address            String?
+  username           String   @unique
+  dashboard          String
+  resourceId         String?
+  status             String   @default("ACTIVE")
+  permissions        Json     @default("[]")
+  forcePasswordChange Boolean @default(true)
+  sessionVersion      Int      @default(1)
+  tempPasswordExpiresAt DateTime?
+  createdBy          String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  activities         PartnerActivity[]
+
+  @@index([type, status])
+  @@index([resourceId])
+}
+
+model PartnerActivity {
+  id          String         @id @default(cuid())
+  partnerId   String
+  partner     PartnerAccount @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  actorId     String?
+  action      String
+  details     Json?
+  ipAddress   String?
+  createdAt   DateTime       @default(now())
+
+  @@index([partnerId, createdAt])
 }
 
 model AuthProvider {

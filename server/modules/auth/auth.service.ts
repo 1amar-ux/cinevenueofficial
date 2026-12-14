@@ -10,9 +10,9 @@ import { redis } from "../../config/redis";
 import { logger } from "../../shared/logger";
 import { sendPasswordResetOtpEmail } from "../../services/emailService";
 
-/** Admin MFA is disabled by default; set ADMIN_OTP_ENABLED=true to restore it. */
+/** Admin OTP remains disabled until the configured mail delivery path is verified. */
 export function isAdminOtpEnabled(): boolean {
-  return (process.env.ADMIN_OTP_ENABLED || "false").trim().toLowerCase() !== "false";
+  return false;
 }
 
 function maskEmail(email: string): string {

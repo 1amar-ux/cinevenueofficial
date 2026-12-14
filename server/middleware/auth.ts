@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { UnauthorizedError } from "../shared/errors";
+import { prisma } from "../config/database";
 
 export type UserRoleType =
   | "SUPER_ADMIN"
@@ -34,6 +35,9 @@ export interface AuthenticatedUserPayload {
   assignedScreens?: string[];
   assignedCounter?: string | null;
   permissions?: string[];
+  partnerId?: string;
+  forcePasswordChange?: boolean;
+  sessionVersion?: number;
 }
 
 declare global {
@@ -45,27 +49,11 @@ declare global {
 }
 
 export function isValidAdminPasscode(passcode: string | undefined): boolean {
-  if (!passcode) return false;
-  const isDev = process.env.NODE_ENV !== "production";
-  if (isDev) {
-    return (
-      passcode === "8888" ||
-      passcode === "admin8888" ||
-      passcode === (process.env.ADMIN_PASSCODE || "8888") ||
-      (!!process.env.SUPER_ADMIN_PASSWORD && passcode === process.env.SUPER_ADMIN_PASSWORD)
-    );
-  }
-  // Production mode: never accept hardcoded defaults; require explicit non-default secret
-  const configured = process.env.ADMIN_PASSCODE;
-  const superPassword = process.env.SUPER_ADMIN_PASSWORD;
-  if (!configured && !superPassword) return false;
-  return (
-    (!!configured && configured !== "8888" && configured !== "admin8888" && passcode === configured) ||
-    (!!superPassword && passcode === superPassword)
-  );
+  // Passcodes are not authenticated admin sessions and must never bypass OTP.
+  return false;
 }
 
-export function authenticate(req: Request, res: Response, next: NextFunction) {
+export async function authenticate(req: Request, res: Response, next: NextFunction) {
   try {
     const authHeader = req.headers.authorization;
     const cookieToken = req.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith("cine_access_token="))?.split("=")[1];
@@ -74,18 +62,13 @@ export function authenticate(req: Request, res: Response, next: NextFunction) {
 
     if (token) {
       const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthenticatedUserPayload;
+      if (decoded.partnerId) {
+        const account = await (prisma as any).partnerAccount.findUnique({ where: { partnerId: decoded.partnerId }, select: { status: true, forcePasswordChange: true, sessionVersion: true } }).catch(() => null);
+        if (!account || account.status !== "ACTIVE") return res.status(403).json({ success: false, message: "Partner account is inactive or has been revoked." });
+        if (decoded.sessionVersion !== account.sessionVersion) return res.status(401).json({ success: false, message: "Partner session has been revoked. Sign in again." });
+        if (account.forcePasswordChange && !req.path.endsWith("/change-temporary-password")) return res.status(403).json({ success: false, code: "PASSWORD_CHANGE_REQUIRED", message: "Change your temporary password before continuing." });
+      }
       req.user = decoded;
-      return next();
-    }
-
-    const passcode = req.headers["x-admin-passcode"] as string | undefined;
-    if (isValidAdminPasscode(passcode)) {
-      req.user = {
-        userId: "superadmin_direct",
-        email: process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com",
-        role: "SUPER_ADMIN",
-        name: "Super Admin"
-      };
       return next();
     }
 
@@ -119,17 +102,6 @@ export function optionalAuthenticate(req: Request, res: Response, next: NextFunc
 }
 
 export function verifyAdminAccess(req: Request, res: Response, next: NextFunction) {
-  const passcode = req.headers["x-admin-passcode"] as string | undefined;
-  if (isValidAdminPasscode(passcode)) {
-    req.user = {
-      userId: "superadmin_direct",
-      email: process.env.SUPER_ADMIN_EMAIL || "superadmin@cinevenue.com",
-      role: "SUPER_ADMIN",
-      name: "Super Admin"
-    };
-    return next();
-  }
-
   const authHeader = req.headers.authorization;
   const cookieToken = req.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith("cine_access_token="))?.split("=")[1];
   const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.split(" ")[1] : undefined;
