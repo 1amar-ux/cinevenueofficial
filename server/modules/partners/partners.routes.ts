@@ -256,6 +256,7 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
               user: saLogin.user,
               token: saLogin.tokens.accessToken,
               accessToken: saLogin.tokens.accessToken,
+              refreshToken: saLogin.tokens.refreshToken,
               message: "Super Admin login successful."
             });
           }
@@ -338,6 +339,7 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
                 user: u,
                 token: loginRes.tokens.accessToken,
                 accessToken: loginRes.tokens.accessToken,
+                refreshToken: loginRes.tokens.refreshToken,
                 message: "Admin login successful."
               });
             }
@@ -522,6 +524,7 @@ router.post("/verify-admin-otp", authRateLimiter, async (req: Request, res: Resp
       user: result.user,
       token: result.tokens.accessToken,
       accessToken: result.tokens.accessToken,
+      refreshToken: result.tokens.refreshToken,
       message: "Super Admin OTP verified successfully."
     });
   } catch (err: any) {
